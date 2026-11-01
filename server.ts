@@ -887,6 +887,7 @@ app.post('/api/auth/send-security-email', async (req, res) => {
       if (token) {
         try {
           const emailLines = [
+            'From: "XENON HEALTH Support" <me>',
             `To: ${toEmail}`,
             `Subject: =?utf-8?B?${Buffer.from(subject || 'Security Alert: Xenon Health').toString('base64')}?=`,
             'MIME-Version: 1.0',
@@ -1570,6 +1571,7 @@ app.post('/api/appointments/send-email', async (req, res) => {
     // Call Gmail API directly with user token
     const subject = `🏥 Appointment Confirmed: Dr. ${appointment.doctor_name || 'Specialist'} — Xenon Health`;
     const emailLines = [
+      'From: "XENON HEALTH Support" <me>',
       `To: ${recipientEmail}`,
       `Subject: =?utf-8?B?${Buffer.from(subject).toString('base64')}?=`,
       `MIME-Version: 1.0`,
@@ -1605,6 +1607,28 @@ app.post('/api/appointments/send-email', async (req, res) => {
     return res.json({ success: true, messageId: result.id, sentTo: recipientEmail });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Server email error' });
+  }
+});
+
+// Google Calendar API Proxy for Consultations
+app.get('/api/calendar/events', async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ success: false, error: 'Google OAuth bearer token required' });
+    }
+    const token = authHeader.replace('Bearer ', '').trim();
+    const googleRes = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=20', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!googleRes.ok) {
+      const err: any = await googleRes.json().catch(() => ({}));
+      return res.status(googleRes.status).json({ success: false, error: err?.error?.message || 'Google Calendar error' });
+    }
+    const data: any = await googleRes.json();
+    return res.json({ success: true, events: data.items || [] });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Server error proxying calendar' });
   }
 });
 

@@ -68,11 +68,13 @@ async function testConnection() {
 }
 testConnection();
 
-// Provider configured with Google Workspace scopes (Gmail & Contacts)
+// Provider configured with Google Workspace scopes (Gmail, Calendar, Contacts)
 export const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.addScope('https://www.googleapis.com/auth/userinfo.email');
 googleAuthProvider.addScope('https://www.googleapis.com/auth/userinfo.profile');
 googleAuthProvider.addScope('https://www.googleapis.com/auth/gmail.send');
+googleAuthProvider.addScope('https://www.googleapis.com/auth/calendar.events');
+googleAuthProvider.addScope('https://www.googleapis.com/auth/calendar.readonly');
 
 // In-memory token storage (Do NOT store in localStorage per security guidelines)
 let cachedAccessToken: string | null = null;

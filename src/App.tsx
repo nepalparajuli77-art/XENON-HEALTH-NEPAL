@@ -1169,6 +1169,17 @@ export default function App() {
               onCancelAppointment={handleCancelAppointment}
               onOpenConsultation={() => handleOpenBookModal()}
               onUpdateUser={handleUpdateUser}
+              onUpdateAppointment={(updatedApt) => {
+                setAppointments((prev) => {
+                  const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
+                  try {
+                    localStorage.setItem('telemed_appointments', JSON.stringify(updated));
+                  } catch (e) {
+                    console.warn(e);
+                  }
+                  return updated;
+                });
+              }}
             />
           )}
 

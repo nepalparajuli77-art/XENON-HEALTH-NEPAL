@@ -9,9 +9,10 @@ export interface GoogleContact {
 
 // Converts a plaintext or HTML email to RFC 2822 base64url format for Gmail API
 function makeBase64Email(to: string, from: string, subject: string, message: string): string {
+  const senderAddress = from && from.includes('@') ? from : 'me';
   const str = [
+    `From: "XENON HEALTH Support" <${senderAddress}>`,
     `To: ${to}`,
-    `From: ${from}`,
     `Subject: =?utf-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`,
     'MIME-Version: 1.0',
     'Content-Type: text/html; charset=UTF-8',

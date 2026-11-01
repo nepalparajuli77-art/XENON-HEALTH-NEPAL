@@ -20,8 +20,10 @@ export interface EmailSendResult {
  */
 function createRawEmail(to: string, from: string, subject: string, htmlBody: string): string {
   const utf8Subject = `=?utf-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`;
+  const senderAddress = from && from.includes('@') ? from : 'me';
   
   const emailLines = [
+    `From: "XENON HEALTH Support" <${senderAddress}>`,
     `To: ${to}`,
     `Subject: ${utf8Subject}`,
     `MIME-Version: 1.0`,

@@ -24,5 +24,7 @@ Set up automated email notifications sent from your Google account via Gmail API
 ## Technical Tasks
 - **OAuth & Gmail API Integration:** Ensure Google OAuth scope `https://www.googleapis.com/auth/gmail.send` is enabled.
 - **Gmail Service Engine:** Implement `src/services/gmailNotificationService.ts` to construct RFC 2822 multipart emails and call Google REST API `https://gmail.googleapis.com/gmail/v1/users/me/messages/send`.
-- **Integration with BookModal:** Wire `BookModal.tsx` and `handleConfirmBooking` in `src/App.tsx` to automatically trigger the email upon booking completion.
-- **Verification:** Test compilation, linting, and end-to-end appointment booking flow.
+- **Friendly Sender Name:** Configured `From: "XENON HEALTH Support" <me>` across `gmailNotificationService.ts`, `workspace.ts`, and server endpoints so automated emails always show 'XENON HEALTH Support' as the friendly sender name.
+- **Google Calendar API Integration:** Configured Google Calendar scopes via `set_up_oauth` for project `thematic-valve-td2jw`. Implemented `src/services/calendarService.ts` for creating, listing, and managing consultation events with Nepal timezone, automated reminders, and video room links.
+- **Booking & Records UI:** Added automated Google Calendar synchronization toggles in `BookModal.tsx`, 1-click sync buttons in the consultation dossier, and a live interactive `GoogleCalendarView` tab in patient records.
+- **Verification:** Completed `tsc --noEmit`, `npm run build`, and server endpoint tests. All checks passing.

@@ -24,7 +24,8 @@ import {
   Search,
   Droplets,
   Phone,
-  Edit3
+  Edit3,
+  ExternalLink
 } from 'lucide-react';
 import { Appointment, Prescription, Language, User as UserType } from '../types';
 import { t } from '../data/mockData';
@@ -32,6 +33,8 @@ import { RecordsPrivacyLock } from './RecordsPrivacyLock';
 import { VitalsTelemetryTracker } from './VitalsTelemetryTracker';
 import { MedicalSummaryPdfModal } from './MedicalSummaryPdfModal';
 import { EditProfileModal } from './EditProfileModal';
+import { GoogleCalendarView } from './GoogleCalendarView';
+import { createCalendarAppointmentEvent } from '../services/calendarService';
 import { triggerHaptic } from '../utils/haptics';
 
 interface PatientRecordsViewProps {
@@ -45,6 +48,7 @@ interface PatientRecordsViewProps {
   onCancelAppointment?: (aptId: string) => void;
   onOpenConsultation?: () => void;
   onUpdateUser?: (updatedUser: UserType) => void;
+  onUpdateAppointment?: (updatedApt: Appointment) => void;
 }
 
 export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
@@ -57,11 +61,14 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
   onOpenPatientRegister,
   onCancelAppointment,
   onOpenConsultation,
-  onUpdateUser
+  onUpdateUser,
+  onUpdateAppointment
 }) => {
-  const [activeTab, setActiveTab] = useState<'vitals' | 'appointments' | 'prescriptions' | 'timeline'>('vitals');
+  const [activeTab, setActiveTab] = useState<'vitals' | 'appointments' | 'prescriptions' | 'timeline' | 'calendar'>('vitals');
   const [selectedAptId, setSelectedAptId] = useState<string>(appointments[0]?.id || '');
   const [selectedRxId, setSelectedRxId] = useState<string>(prescriptions[0]?.id || '');
+  const [syncingCalendarId, setSyncingCalendarId] = useState<string | null>(null);
+  const [calendarSyncSuccess, setCalendarSyncSuccess] = useState<string | null>(null);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showPdfModal, setShowPdfModal] = useState(false);
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
@@ -99,6 +106,39 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
     } else {
       setIsUnlocked(false);
       sessionStorage.removeItem('telemed_records_unlocked');
+    }
+  };
+
+  const handleSyncAppointmentToCalendar = async (apt: Appointment) => {
+    try {
+      setSyncingCalendarId(apt.id);
+      triggerHaptic('light');
+      const res = await createCalendarAppointmentEvent(apt);
+      if (res.success && res.eventId) {
+        triggerHaptic('success');
+        setCalendarSyncSuccess(`Consultation with Dr. ${apt.doctor_name} synced to Google Calendar!`);
+        setTimeout(() => setCalendarSyncSuccess(null), 4000);
+
+        const updatedApt: Appointment = {
+          ...apt,
+          google_calendar_event_id: res.eventId,
+          google_calendar_link: res.htmlLink || `https://calendar.google.com/calendar/u/0/r/eventedit/${res.eventId}`
+        };
+
+        if (onUpdateAppointment) {
+          onUpdateAppointment(updatedApt);
+        }
+
+        fetch('/api/appointments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedApt)
+        }).catch(() => {});
+      }
+    } catch (err: any) {
+      console.warn('Google Calendar sync error:', err);
+    } finally {
+      setSyncingCalendarId(null);
     }
   };
 
@@ -438,6 +478,24 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
             Interactive
           </span>
         </button>
+
+        <button
+          onClick={() => {
+            triggerHaptic('light');
+            setActiveTab('calendar');
+          }}
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            activeTab === 'calendar'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-slate-700'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Calendar className="w-4 h-4 text-blue-600" />
+          <span>{language === 'np' ? 'गुगल क्यालेन्डर' : 'Google Calendar'}</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-mono">
+            v3 API
+          </span>
+        </button>
       </div>
 
       {/* RENDER ACTIVE SUBVIEW */}
@@ -652,6 +710,65 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
                     </button>
                   </div>
                 ) : <div />}
+
+                {/* Google Calendar Sync Control Banner */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-xl bg-blue-600 text-white shadow-xs">
+                      <Calendar className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h6 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <span>Google Calendar Telehealth Sync</span>
+                        {selectedApt.google_calendar_event_id && (
+                          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-mono font-bold">
+                            Active
+                          </span>
+                        )}
+                      </h6>
+                      <p className="text-[10px] text-slate-600 dark:text-slate-400">
+                        {selectedApt.google_calendar_event_id
+                          ? 'Synchronized with reminders and encrypted consultation room link'
+                          : 'Sync this consultation to your Google Calendar for alerts & timetable'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {selectedApt.google_calendar_link && (
+                      <a
+                        href={selectedApt.google_calendar_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 text-xs font-bold border border-blue-200 dark:border-blue-800 flex items-center gap-1 hover:bg-blue-50 transition-colors"
+                      >
+                        <span>Open Event</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    <button
+                      onClick={() => handleSyncAppointmentToCalendar(selectedApt)}
+                      disabled={syncingCalendarId === selectedApt.id}
+                      className="px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>
+                        {syncingCalendarId === selectedApt.id
+                          ? 'Syncing...'
+                          : selectedApt.google_calendar_event_id
+                          ? 'Re-Sync'
+                          : 'Add to Calendar'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {calendarSyncSuccess && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>{calendarSyncSuccess}</span>
+                  </div>
+                )}
 
                 {/* Cancel Button (Visible when appointment is Confirmed or Pending) */}
                 {selectedApt.status === 'Confirmed' || selectedApt.status === 'Pending' ? (
@@ -975,6 +1092,16 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {/* Google Calendar Live Subview */}
+      {activeTab === 'calendar' && (
+        <GoogleCalendarView
+          appointments={appointments}
+          language={language}
+          onOpenVideoRoom={onOpenVideoRoom}
+          onUpdateAppointment={onUpdateAppointment}
+        />
       )}
 
       {/* Cancel Confirmation Modal */}

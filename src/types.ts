@@ -163,6 +163,8 @@ export interface Appointment {
   symptoms: string;
   fee_npr: number;
   meeting_link?: string | null;
+  google_calendar_event_id?: string | null;
+  google_calendar_link?: string | null;
   synced?: boolean;
   queuedAt?: string;
 }
