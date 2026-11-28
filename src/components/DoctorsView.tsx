@@ -99,6 +99,22 @@ export const DoctorsView: React.FC<DoctorsViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Semantic H1 Header for Search Engines & Accessibility */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 px-1">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white">
+            {language === 'np'
+              ? 'नेपाल मेडिकल काउन्सिल (NMC) प्रमाणित विशेषज्ञ डाक्टर सूची'
+              : 'NMC Verified Specialist Doctors & Council Registry'}
+          </h1>
+          <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
+            {language === 'np'
+              ? 'डाक्टरको NMC लाइसेन्स प्रमाणीकरण गर्नुहोस् र अनलाइन वा OPD परामर्श बुक गर्नुहोस्।'
+              : 'Verify Nepal Medical Council (NMC) licenses and book online video or OPD consultations across Nepal.'}
+          </p>
+        </div>
+      </div>
+
       {/* Top Mode Segment Switcher */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center p-1 rounded-2xl bg-slate-200/80 dark:bg-white/10 w-fit">

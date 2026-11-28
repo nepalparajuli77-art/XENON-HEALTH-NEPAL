@@ -1,18 +1,19 @@
-# Robots.txt for XENON HEALTH Nepal (https://xenonhealth.org.np)
+# Robots.txt for XENON HEALTH Nepal
 User-agent: *
 Allow: /
-Allow: /dashboard
+Allow: /xenon
 Allow: /doctors
 Allow: /nmc
 Allow: /hospitals
 Allow: /emergency
 Allow: /altitude
+Allow: /location-medevac
+Allow: /book
 Allow: /records
 Allow: /lab
-Allow: /xenon
 
-# Disallow private developer operations from public indexation
+# Disallow private developer operations and API endpoints from search indexation
 Disallow: /developer
 Disallow: /api/
 
-Sitemap: https://xenonhealth.org.np/sitemap.xml
+Sitemap: /sitemap.xml

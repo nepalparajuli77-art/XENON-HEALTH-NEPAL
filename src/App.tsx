@@ -490,6 +490,7 @@ export default function App() {
 
   // Notification Toast State
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [pendingXenonPrompt, setPendingXenonPrompt] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -557,19 +558,16 @@ export default function App() {
       }
     }
 
-    if (!currentUser) {
-      setAuthModalMode(initialUrl.authMode || 'login');
-      setAuthModalOpen(true);
-    } else if (initialUrl.authMode) {
+    if (initialUrl.authMode) {
       setAuthModalMode(initialUrl.authMode);
       setAuthModalOpen(true);
     }
 
-    // Normalize initial URL in browser history
+    // Normalize initial URL in browser history without injecting ?auth=login
     syncUrlWithState(currentTab, {
       replace: true,
       doctorId: initialUrl.doctorId,
-      authMode: !currentUser ? (initialUrl.authMode || 'login') : initialUrl.authMode,
+      authMode: initialUrl.authMode,
       lang: language
     });
   }, [currentUser]);
@@ -584,10 +582,7 @@ export default function App() {
       if (parsed.lang && parsed.lang !== language) {
         setLanguage(parsed.lang);
       }
-      if (!currentUser) {
-        setAuthModalMode(parsed.authMode || 'login');
-        setAuthModalOpen(true);
-      } else if (parsed.authMode) {
+      if (parsed.authMode) {
         setAuthModalMode(parsed.authMode);
         setAuthModalOpen(true);
       } else {
@@ -657,6 +652,11 @@ export default function App() {
 
     setCurrentTab(tab);
     syncUrlWithState(tab, { lang: language });
+  };
+
+  const handleConsultXenonTriage = (prompt: string) => {
+    setPendingXenonPrompt(prompt);
+    handleSelectTab('xenon');
   };
 
   const handleSetLanguage = (newLang: Language) => {
@@ -1012,6 +1012,7 @@ export default function App() {
               currentUser={currentUser}
               onOpenAuth={handleOpenAuth}
               onUpdateUser={handleUpdateUser}
+              onConsultXenonAi={handleConsultXenonTriage}
               onUpdateAppointment={(updatedApt) => {
                 setAppointments((prev) => {
                   const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
@@ -1040,6 +1041,8 @@ export default function App() {
               language={language}
               onBookDoctor={() => handleOpenBookModal()}
               onNavigate={handleSelectTab}
+              initialTriagePrompt={pendingXenonPrompt}
+              onConsumeInitialPrompt={() => setPendingXenonPrompt(null)}
             />
           )}
 
@@ -1169,6 +1172,7 @@ export default function App() {
               onCancelAppointment={handleCancelAppointment}
               onOpenConsultation={() => handleOpenBookModal()}
               onUpdateUser={handleUpdateUser}
+              onConsultXenonAi={handleConsultXenonTriage}
               onUpdateAppointment={(updatedApt) => {
                 setAppointments((prev) => {
                   const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));

@@ -68,9 +68,9 @@ export const EmergencyView: React.FC<EmergencyViewProps> = ({
               <ShieldAlert className="w-8 h-8 stroke-[2.2]" />
             </div>
             <div>
-              <h2 className="text-xl font-black tracking-tight text-black dark:text-white">
+              <h1 className="text-xl font-black tracking-tight text-black dark:text-white">
                 {t('emergencyHubTitle', language)}
-              </h2>
+              </h1>
               <p className="text-xs text-black dark:text-white mt-1 font-medium opacity-85">
                 {t('emergencyHubSubtitle', language)}
               </p>

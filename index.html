@@ -3,68 +3,83 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    
-    <!-- Primary Page Title & Meta Description for Google Search Ranking -->
-    <title>XENON HEALTH — Next-Gen Telemedicine &amp; AI Health Platform Nepal</title>
+
+    <!-- Primary Page Title (46 chars) & Meta Description (127 chars) -->
+    <title>XENON HEALTH – AI Telemedicine &amp; Doctors Nepal</title>
     <meta
       name="description"
-      content="Next-generation digital healthcare & telemedicine platform for Nepal featuring Xenon AI Clinical Triage, doctor bookings, hospital directory, and patient health records."
+      content="Consult NMC-verified doctors in Nepal, run 24/7 Xenon AI clinical triage, sync Apple &amp; Samsung Health vitals, and find ICU care."
     />
     <meta
       name="keywords"
-      content="telemedicine Nepal, doctor consultation Kathmandu, Nepal Medical Council NMC verification, emergency 102 ambulance, ICU beds Nepal, online doctor appointment Nepal, high altitude sickness treatment, Dr Bhagwan Koirala, Dr Sanduk Ruit, digital prescription Nepal, Bir Hospital, TUTH Teaching Hospital"
+      content="telemedicine Nepal, doctor consultation Kathmandu, Nepal Medical Council NMC verification, emergency 102 ambulance, ICU beds Nepal, online doctor appointment Nepal, high altitude sickness treatment, Dr Bhagwan Koirala, Dr Sanduk Ruit, Apple Health vitals Nepal, Samsung Health SpO2 Nepal, Bir Hospital, TUTH Teaching Hospital"
     />
-    <meta name="author" content="Xenon Health Nepal" />
+    <meta name="author" content="XENON HEALTH Nepal" />
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
     <meta name="googlebot" content="index, follow" />
 
-    <!-- Canonical URL & Multilingual Hreflang Tags -->
-    <link rel="canonical" href="https://xenonhealth.org.np/" />
-    <link rel="alternate" hreflang="en" href="https://xenonhealth.org.np/?lang=en" />
-    <link rel="alternate" hreflang="ne" href="https://xenonhealth.org.np/?lang=np" />
-    <link rel="alternate" hreflang="x-default" href="https://xenonhealth.org.np/" />
+    <!-- Favicon & App Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <meta name="theme-color" content="#DC2626" />
+    <link rel="manifest" href="/manifest.json" />
+
+    <!-- Canonical URL & Multilingual Hreflang Tags (dynamically resolved per route/origin) -->
+    <link rel="canonical" href="/" />
+    <link rel="alternate" hreflang="en" href="/?lang=en" />
+    <link rel="alternate" hreflang="ne" href="/?lang=np" />
+    <link rel="alternate" hreflang="x-default" href="/" />
 
     <!-- OpenGraph Social Share Card Tags -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="XENON HEALTH" />
-    <meta property="og:title" content="XENON HEALTH — Next-Gen Telemedicine &amp; AI Health Platform Nepal" />
+    <meta property="og:title" content="XENON HEALTH – AI Telemedicine &amp; Doctors Nepal" />
     <meta
       property="og:description"
-      content="Next-generation digital healthcare & telemedicine platform for Nepal featuring Xenon AI Clinical Triage, doctor bookings, hospital directory, and patient health records."
+      content="Consult NMC-verified doctors in Nepal, run 24/7 Xenon AI clinical triage, sync Apple &amp; Samsung Health vitals, and find ICU care."
     />
-    <meta property="og:url" content="https://xenonhealth.org.np/" />
+    <meta property="og:url" content="/" />
     <meta property="og:image" content="/og-image.svg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="XENON HEALTH — Telemedicine &amp; NMC Doctor Verification Platform Nepal" />
+    <meta property="og:image:alt" content="XENON HEALTH – AI Telemedicine &amp; NMC Doctor Verification Nepal" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="ne_NP" />
 
     <!-- Twitter / X Card Tags -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="XENON HEALTH — Next-Gen Telemedicine &amp; AI Health Platform Nepal" />
+    <meta name="twitter:title" content="XENON HEALTH – AI Telemedicine &amp; Doctors Nepal" />
     <meta
       name="twitter:description"
-      content="Next-generation digital healthcare & telemedicine platform for Nepal featuring Xenon AI Clinical Triage, doctor bookings, hospital directory, and patient health records."
+      content="Consult NMC-verified doctors in Nepal, run 24/7 Xenon AI clinical triage, sync Apple &amp; Samsung Health vitals, and find ICU care."
     />
     <meta name="twitter:image" content="/og-image.svg" />
     <meta name="twitter:creator" content="@XenonHealthNP" />
 
-    <!-- Web App & Theme Color -->
-    <meta name="theme-color" content="#DC2626" />
-    <link rel="manifest" href="/manifest.json" />
-
-    <!-- Schema.org 1: WebApplication & MedicalWebPage Structured Data -->
-    <script type="application/ld+json">
+    <!-- Schema.org Structured Data (Updated dynamically per route by server & SPA router) -->
+    <script id="xenon-ld-json" type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@graph": [
         {
-          "@type": "WebApplication",
-          "@id": "https://xenonhealth.org.np/#app",
+          "@type": "WebSite",
+          "@id": "#website",
           "name": "XENON HEALTH",
-          "url": "https://xenonhealth.org.np",
-          "description": "Next-generation digital healthcare & telemedicine platform for Nepal featuring Xenon AI Clinical Triage, doctor bookings, hospital directory, and patient health records.",
+          "alternateName": "Xenon Health Nepal",
+          "url": "/",
+          "inLanguage": ["en", "ne"],
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": "/doctors?q={search_term_string}",
+            "query-input": "required name=search_term_string"
+          }
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "#app",
+          "name": "XENON HEALTH",
+          "url": "/",
+          "description": "Consult NMC-verified doctors in Nepal, run 24/7 Xenon AI clinical triage, sync Apple & Samsung Health vitals, and find ICU care.",
           "applicationCategory": "HealthApplication",
           "operatingSystem": "All, iOS, Android, Web",
           "inLanguage": ["en", "ne"],
@@ -77,19 +92,19 @@
           "featureList": [
             "Nepal Medical Council (NMC) License Registry Verification",
             "Xenon AI 24/7 Clinical Symptom Triage",
-            "Verified Specialist Doctor OPD Consultations",
+            "Apple Health & Samsung Health Heart Rate and SpO2 Sync",
+            "Verified Specialist Doctor OPD Consultations with Google Calendar",
             "Live Kathmandu & Nepal Hospital ICU Bed Directory",
-            "Emergency SOS 102 Ambulance Hotline",
-            "Himalayan High Altitude Sickness (AMS/HAPE) Offline Guide",
-            "Tamper-evident Digital Prescriptions & Vitals Vault"
+            "Emergency SOS 102 Ambulance Hotline & Air Medevac Map",
+            "Himalayan High Altitude Sickness (AMS/HAPE/HACE) Offline Guide"
           ]
         },
         {
           "@type": "MedicalOrganization",
-          "@id": "https://xenonhealth.org.np/#organization",
-          "name": "Xenon Health Nepal",
-          "url": "https://xenonhealth.org.np",
-          "logo": "https://xenonhealth.org.np/og-image.svg",
+          "@id": "#organization",
+          "name": "XENON HEALTH Nepal",
+          "url": "/",
+          "logo": "/favicon.svg",
           "areaServed": {
             "@type": "Country",
             "name": "Nepal"
@@ -110,14 +125,14 @@
         },
         {
           "@type": "FAQPage",
-          "@id": "https://xenonhealth.org.np/#faq",
+          "@id": "#faq",
           "mainEntity": [
             {
               "@type": "Question",
               "name": "How do I verify a doctor's NMC registration number in Nepal?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "On Xenon Health, go to the NMC Council Verification Engine or click any doctor's badge. Enter their NMC number (e.g., 1042, 1120, 3812) to immediately view their official Council Standing, qualifications (MBBS, MD, MS), registered medical college, and digital seal."
+                "text": "On XENON HEALTH, open the NMC Council Verification Engine at /nmc or click any doctor badge. Enter their NMC number to inspect Council Standing, MBBS/MD/MS qualifications, registered hospital, and digital verification seal."
               }
             },
             {
@@ -125,15 +140,15 @@
               "name": "What is the emergency ambulance telephone number in Nepal?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "The national emergency ambulance hotline across Nepal is 102. Xenon Health provides instant one-tap 102 SOS dispatch with GPS coordinate transmission and Nepal Red Cross ambulance routing."
+                "text": "The national emergency ambulance hotline across Nepal is 102. XENON HEALTH provides instant 102 SOS dispatch, GPS hospital radar, and Nepal Army Air Rescue (+977-01-4246950) coordination."
               }
             },
             {
               "@type": "Question",
-              "name": "How can I book an online doctor video consultation in Nepal?",
+              "name": "Can I sync Apple Health and Samsung Health vitals with XENON HEALTH?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Patients can browse verified specialist doctors across cardiology, neurology, pediatrics, and gynecology on Xenon Health and book instant HD video consultations with NMC-certified practitioners."
+                "text": "Yes. Patients can sync heart rate and SpO2 readings from Apple Health (Apple Watch) and Samsung Health (Galaxy Watch / Galaxy Ring) directly into their XENON HEALTH dashboard for AI triage alerts."
               }
             },
             {
@@ -141,7 +156,7 @@
               "name": "How do you treat High Altitude Sickness (AMS, HAPE, HACE) in Nepal?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Immediate descent by 500-1000m is the definitive lifesaving treatment. Administer supplemental oxygen (4L/min), Acetazolamide (Diamox 250mg), and Nifedipine for HAPE or Dexamethasone for HACE as detailed in the Xenon Himalayan First Aid guide."
+                "text": "Immediate descent by 500 to 1000 meters is essential for severe AMS, HAPE, or HACE. Administer supplemental oxygen, Acetazolamide (Diamox), or Dexamethasone per the XENON HEALTH offline Himalayan First Aid guide."
               }
             }
           ]
@@ -151,7 +166,27 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main aria-label="XENON HEALTH Nepal Telemedicine Directory">
+        <h1>XENON HEALTH – AI Telemedicine &amp; NMC Verified Doctors Nepal</h1>
+        <p>
+          Consult Nepal Medical Council (NMC) verified specialist doctors, run 24/7 Xenon AI clinical triage,
+          sync Apple Health and Samsung Health heart rate &amp; SpO2 vitals, locate 24/7 ICU hospitals across
+          Kathmandu and Nepal, and access offline Himalayan altitude sickness protocols.
+        </p>
+        <nav aria-label="Primary Healthcare Services">
+          <ul>
+            <li><a href="/xenon">Xenon AI 24/7 Clinical Triage</a></li>
+            <li><a href="/doctors">NMC Verified Specialist Doctors Directory</a></li>
+            <li><a href="/nmc">Nepal Medical Council (NMC) License Verification</a></li>
+            <li><a href="/hospitals">Nepal Hospitals &amp; Emergency ICU Directory</a></li>
+            <li><a href="/emergency">Emergency 102 Ambulance &amp; Air Rescue Hotlines</a></li>
+            <li><a href="/altitude">High Altitude Sickness (AMS / HAPE / HACE) Guide</a></li>
+            <li><a href="/location-medevac">Live GPS Hospital &amp; Air Medevac Map</a></li>
+          </ul>
+        </nav>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

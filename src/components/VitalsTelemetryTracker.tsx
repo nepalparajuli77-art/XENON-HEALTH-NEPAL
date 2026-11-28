@@ -43,7 +43,7 @@ import {
   Tooltip,
   ReferenceLine
 } from 'recharts';
-import { Language, User, UserVitals } from '../types';
+import { Language, User, UserVitals, VitalLogPoint } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import {
   evaluateBloodPressure,
@@ -52,6 +52,9 @@ import {
   evaluateGlucose,
   evaluateTemperature
 } from '../utils/vitalsEvaluator';
+import { HealthAppSyncHub } from './HealthAppSyncHub';
+
+export type { VitalLogPoint };
 
 export interface VitalChecklistItem {
   id: string;
@@ -64,27 +67,12 @@ export interface VitalChecklistItem {
   isCustom?: boolean;
 }
 
-export interface VitalLogPoint {
-  id: string;
-  timestamp: string; // ISO string
-  dateLabel: string; // MM/DD or DD Mon
-  timeLabel: string; // HH:mm AM/PM
-  heartRate: number; // bpm
-  systolicBP: number; // mmHg
-  diastolicBP: number; // mmHg
-  spO2: number; // %
-  bloodGlucose: number; // mg/dL
-  temperature: number; // °F
-  weightKg?: number;
-  altitudeMeters?: number;
-  notes?: string;
-}
-
 interface VitalsTrackerProps {
   currentUser: User | null;
   language: Language;
   onOpenConsultation?: () => void;
   onUpdateUserVitals?: (vitals: UserVitals) => void;
+  onConsultXenonAi?: (prompt: string) => void;
 }
 
 const INITIAL_CHECKLIST: VitalChecklistItem[] = [
@@ -179,7 +167,8 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
   currentUser,
   language,
   onOpenConsultation,
-  onUpdateUserVitals
+  onUpdateUserVitals,
+  onConsultXenonAi
 }) => {
   const userId = currentUser?.id || 'guest_user';
 
@@ -238,6 +227,22 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
     } catch {
       setLogs(generateInitialLogs(userId));
     }
+  }, [userId]);
+
+  useEffect(() => {
+    const handleVitalsSynced = () => {
+      try {
+        const savedLogs = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+        if (savedLogs) {
+          const parsed = JSON.parse(savedLogs);
+          if (Array.isArray(parsed)) {
+            setLogs(parsed);
+          }
+        }
+      } catch {}
+    };
+    window.addEventListener('xenon-vitals-updated', handleVitalsSynced);
+    return () => window.removeEventListener('xenon-vitals-updated', handleVitalsSynced);
   }, [userId]);
 
   // Modal for new manual vitals entry / editing
@@ -553,6 +558,8 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
         temperature: temp,
         weightKg: w || 68,
         altitudeMeters: alt || 1400,
+        source: 'manual',
+        deviceName: 'Manual Entry',
         notes: inputNotes.trim() || 'Manual self-reported check'
       };
 
@@ -578,7 +585,11 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
       blood_sugar: `${glu} mg/dL`,
       weight_kg: w ? `${w}` : '68',
       temperature: `${temp} °F`,
-      last_updated: now.toISOString()
+      last_updated: now.toISOString(),
+      heart_rate_source: 'manual',
+      heart_rate_device: 'Manual Entry',
+      spo2_source: 'manual',
+      spo2_device: 'Manual Entry'
     };
 
     if (onUpdateUserVitals) {
@@ -923,6 +934,16 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
         </div>
       </div>
 
+      {/* Apple Health & Samsung Health Integration Hub (Zero Camera/Mic) */}
+      <HealthAppSyncHub
+        currentUser={currentUser}
+        language={language}
+        variant="full"
+        onConsultXenonAi={onConsultXenonAi}
+        onUpdateUserVitals={onUpdateUserVitals}
+        onVitalsSynced={(merged) => setLogs(merged)}
+      />
+
       {/* Vitals Trend Visualization */}
       <div className="p-5 sm:p-6 rounded-3xl liquid-glass-card border border-white/60 dark:border-white/10 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1045,7 +1066,12 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
                     fontSize: '12px'
                   }}
                   formatter={(value: any, name: any) => [`${value} mmHg`, name]}
-                  labelFormatter={(_label, payload) => payload?.[0]?.payload?.displayLabel || _label}
+                  labelFormatter={(_label, payload) => {
+                    const row = payload?.[0]?.payload;
+                    if (!row) return _label;
+                    const src = row.source === 'apple_health' ? 'Apple Health' : row.source === 'samsung_health' ? 'Samsung Health' : 'Manual';
+                    return `${row.displayLabel} · ${src}${row.deviceName ? ` (${row.deviceName})` : ''}`;
+                  }}
                 />
                 <ReferenceLine y={120} stroke="#3b82f6" strokeDasharray="3 3" label="Normal Systolic (120)" />
                 <ReferenceLine y={80} stroke="#10b981" strokeDasharray="3 3" label="Normal Diastolic (80)" />
@@ -1084,7 +1110,12 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
                     if (activeMetric === 'altitude') return [`${value} m`, 'Altitude (Meters)'];
                     return [value, activeMetric];
                   }}
-                  labelFormatter={(_label, payload) => payload?.[0]?.payload?.displayLabel || _label}
+                  labelFormatter={(_label, payload) => {
+                    const row = payload?.[0]?.payload;
+                    if (!row) return _label;
+                    const src = row.source === 'apple_health' ? 'Apple Health' : row.source === 'samsung_health' ? 'Samsung Health' : 'Manual';
+                    return `${row.displayLabel} · ${src}${row.deviceName ? ` (${row.deviceName})` : ''}`;
+                  }}
                 />
                 {activeMetric === 'spO2' && (
                   <ReferenceLine y={95} stroke="#10b981" strokeDasharray="3 3" label="Target SpO2 (95%)" />
@@ -1165,6 +1196,7 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
             <thead className="bg-slate-50 dark:bg-slate-900 sticky top-0 border-b border-slate-200 dark:border-slate-800 z-10">
               <tr>
                 <th className="p-3 text-slate-500 font-bold">Date & Time</th>
+                <th className="p-3 text-slate-500 font-bold">Source / Device</th>
                 <th className="p-3 text-slate-500 font-bold">BP (mmHg)</th>
                 <th className="p-3 text-slate-500 font-bold">Pulse (BPM)</th>
                 <th className="p-3 text-slate-500 font-bold">SpO2 (%)</th>
@@ -1176,20 +1208,33 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-              {logs.slice().reverse().map((l) => (
+              {logs.slice().reverse().map((l) => {
+                const srcLabel =
+                  l.source === 'apple_health'
+                    ? 'Apple Health'
+                    : l.source === 'samsung_health'
+                    ? 'Samsung Health'
+                    : 'Manual';
+                return (
                 <tr key={l.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/60 transition-colors">
-                  <td className="p-3 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                  <td className="p-3 font-bold text-slate-900 dark:text-white whitespace-nowrap font-mono tabular-nums">
                     {l.dateLabel} <span className="text-slate-400 font-normal">({l.timeLabel})</span>
                   </td>
-                  <td className="p-3 font-mono font-bold text-slate-800 dark:text-slate-200">
+                  <td className="p-3 text-slate-700 dark:text-slate-300 text-[11px] whitespace-nowrap">
+                    <span className="font-semibold">{srcLabel}</span>
+                    {l.deviceName && l.deviceName !== srcLabel && (
+                      <span className="text-slate-400"> · {l.deviceName}</span>
+                    )}
+                  </td>
+                  <td className="p-3 font-mono tabular-nums font-bold text-slate-800 dark:text-slate-200">
                     {l.systolicBP}/{l.diastolicBP}
                   </td>
-                  <td className="p-3 font-mono text-blue-600 dark:text-blue-400 font-bold">{l.heartRate}</td>
-                  <td className="p-3 font-mono text-cyan-600 dark:text-cyan-400 font-bold">{l.spO2}%</td>
-                  <td className="p-3 font-mono text-indigo-600 dark:text-indigo-400 font-bold">{l.bloodGlucose}</td>
-                  <td className="p-3 font-mono text-amber-600 dark:text-amber-400 font-bold">{l.temperature}°F</td>
-                  <td className="p-3 text-slate-500 text-[11px] whitespace-nowrap">
-                    {l.weightKg ? `${l.weightKg}kg` : '—'} {l.altitudeMeters ? `• ${l.altitudeMeters}m` : ''}
+                  <td className="p-3 font-mono tabular-nums text-blue-600 dark:text-blue-400 font-bold">{l.heartRate}</td>
+                  <td className="p-3 font-mono tabular-nums text-cyan-600 dark:text-cyan-400 font-bold">{l.spO2}%</td>
+                  <td className="p-3 font-mono tabular-nums text-indigo-600 dark:text-indigo-400 font-bold">{l.bloodGlucose}</td>
+                  <td className="p-3 font-mono tabular-nums text-amber-600 dark:text-amber-400 font-bold">{l.temperature}°F</td>
+                  <td className="p-3 text-slate-500 text-[11px] whitespace-nowrap font-mono tabular-nums">
+                    {l.weightKg ? `${l.weightKg}kg` : '—'} {l.altitudeMeters ? `· ${l.altitudeMeters}m` : ''}
                   </td>
                   <td className="p-3 text-slate-500 text-[11px] max-w-xs truncate">{l.notes || '—'}</td>
                   <td className="p-3 text-right whitespace-nowrap">
@@ -1211,7 +1256,8 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

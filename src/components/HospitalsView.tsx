@@ -178,6 +178,20 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Semantic H1 Header for Search Engines & Accessibility */}
+      <div className="px-1">
+        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white">
+          {language === 'np'
+            ? 'नेपालका अस्पताल, २४/७ आईसीयू तथा आपतकालीन सेवा सूची'
+            : 'Nepal Hospitals & 24/7 Emergency ICU Directory'}
+        </h1>
+        <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
+          {language === 'np'
+            ? 'काठमाडौँ तथा नेपालभरिका अस्पतालहरूको बेड, आईसीयू र आपतकालीन सम्पर्क विवरण।'
+            : 'Browse accredited Kathmandu and regional hospitals with live ICU beds, oxygen, blood bank, and emergency trauma care.'}
+        </p>
+      </div>
+
       {/* Live Google Maps Radar Navigation Banner */}
       {onNavigateToMap && (
         <div className="rounded-[22px] bg-gradient-to-r from-blue-950 via-slate-900 to-blue-950 text-white p-4 sm:p-5 border border-blue-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl">
@@ -187,9 +201,9 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-black text-white">
+                <h2 className="text-sm font-black text-white">
                   {language === 'np' ? 'आपतकालीन जीपीएस गुगल नक्सा तथा दूरी रडार' : 'Emergency GPS Live Map & Hospital Radar'}
-                </h3>
+                </h2>
                 <span className="text-[10px] uppercase font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-xs">
                   Google Maps
                 </span>

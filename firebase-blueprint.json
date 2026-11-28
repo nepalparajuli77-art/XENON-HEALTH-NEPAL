@@ -86,12 +86,58 @@
         "timestamp": { "type": "string", "description": "ISO event timestamp" }
       },
       "required": ["id", "event", "severity", "timestamp"]
+    },
+    "vitals_logs": {
+      "title": "VitalLogPoint",
+      "description": "Patient heart rate and blood oxygen telemetry checkpoints from manual or Apple Health / Samsung Health sync",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Unique vital log checkpoint ID" },
+        "userId": { "type": "string", "maxLength": 128, "description": "Owner patient UID" },
+        "timestamp": { "type": "string", "maxLength": 64, "description": "ISO timestamp of measurement" },
+        "heartRate": { "type": "number", "description": "Heart rate in BPM (30-220)" },
+        "spO2": { "type": "number", "description": "Blood oxygen saturation percentage (50-100)" },
+        "systolicBP": { "type": "number", "description": "Systolic blood pressure mmHg" },
+        "diastolicBP": { "type": "number", "description": "Diastolic blood pressure mmHg" },
+        "bloodGlucose": { "type": "number", "description": "Blood glucose mg/dL" },
+        "temperature": { "type": "number", "description": "Body temperature in F" },
+        "altitudeMeters": { "type": "number", "description": "Elevation in meters" },
+        "source": { "type": "string", "enum": ["manual", "apple_health", "samsung_health"], "description": "Originating health ecosystem" },
+        "deviceName": { "type": "string", "maxLength": 120, "description": "Wearable or health app device model" },
+        "notes": { "type": "string", "maxLength": 500, "description": "Checkpoint notes" }
+      },
+      "required": ["id", "userId", "timestamp", "heartRate", "spO2", "source"]
+    },
+    "health_connections": {
+      "title": "HealthAppConnection",
+      "description": "Apple Health and Samsung Health ecosystem sync metadata per patient",
+      "type": "object",
+      "properties": {
+        "ecosystem": { "type": "string", "enum": ["apple_health", "samsung_health"], "description": "Health app identifier" },
+        "userId": { "type": "string", "maxLength": 128, "description": "Owner patient UID" },
+        "connected": { "type": "boolean", "description": "Whether ecosystem has synced telemetry" },
+        "deviceModel": { "type": "string", "maxLength": 120, "description": "Detected wearable device name" },
+        "lastSyncedAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of last sync" },
+        "importedCount": { "type": "number", "description": "Count of imported telemetry checkpoints" },
+        "latestHeartRate": { "type": "number", "description": "Most recent synced heart rate BPM" },
+        "latestSpO2": { "type": "number", "description": "Most recent synced SpO2 %" },
+        "syncMethod": { "type": "string", "enum": ["export_file", "mobile_bridge"], "description": "Sync mechanism used" }
+      },
+      "required": ["ecosystem", "userId", "connected", "deviceModel", "importedCount", "syncMethod"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "users",
       "description": "User account profiles and practitioner credentials"
+    },
+    "/users/{userId}/vitals_logs/{logId}": {
+      "schema": "vitals_logs",
+      "description": "Owner-scoped vital checkpoints including Apple Health and Samsung Health heart rate and SpO2 readings"
+    },
+    "/users/{userId}/health_connections/{connectionId}": {
+      "schema": "health_connections",
+      "description": "Owner-scoped Apple Health and Samsung Health sync status and device metadata"
     },
     "/appointments/{appointmentId}": {
       "schema": "appointments",

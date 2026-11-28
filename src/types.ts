@@ -242,6 +242,10 @@ export interface EmergencyContact {
   unavailableReason?: string;
 }
 
+export type VitalSource = 'manual' | 'apple_health' | 'samsung_health';
+
+export type HealthAppEcosystem = 'apple_health' | 'samsung_health';
+
 export interface UserVitals {
   bp?: string;
   blood_sugar?: string;
@@ -252,6 +256,10 @@ export interface UserVitals {
   height_cm?: string;
   bmi?: string;
   last_updated?: string;
+  heart_rate_source?: VitalSource;
+  heart_rate_device?: string;
+  spo2_source?: VitalSource;
+  spo2_device?: string;
 }
 
 export interface VitalLogPoint {
@@ -268,6 +276,39 @@ export interface VitalLogPoint {
   weightKg?: number;
   altitudeMeters?: number;
   notes?: string;
+  source?: VitalSource;
+  deviceName?: string;
+}
+
+export interface HealthAppConnection {
+  ecosystem: HealthAppEcosystem;
+  connected: boolean;
+  deviceModel: string;
+  lastSyncedAt: string | null;
+  importedCount: number;
+  latestHeartRate?: number;
+  latestSpO2?: number;
+  syncMethod: 'export_file' | 'mobile_bridge';
+}
+
+export interface ParsedHealthImportPreview {
+  ecosystem: HealthAppEcosystem;
+  fileName: string;
+  totalRecordsScanned: number;
+  heartRateSamplesCount: number;
+  spO2SamplesCount: number;
+  checkpoints: VitalLogPoint[];
+  latestHeartRate?: number;
+  latestSpO2?: number;
+  minHeartRate?: number;
+  maxHeartRate?: number;
+  minSpO2?: number;
+  maxSpO2?: number;
+  detectedDevices: string[];
+  dateRange?: {
+    start: string;
+    end: string;
+  };
 }
 
 export interface UserHealthRecord {

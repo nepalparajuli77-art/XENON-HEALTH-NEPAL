@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
+import { INITIAL_DOCTORS } from './src/data/mockData';
 
 dotenv.config();
 
@@ -437,6 +438,7 @@ export interface SecurityAuditLog {
     | 'PROFILE_UPDATED'
     | 'PASSWORD_RESET'
     | 'VITALS_LOGGED'
+    | 'HEALTH_APP_SYNC'
     | 'RECORD_CREATED'
     | 'TAMPER_ALERT'
     | 'NMC_VERIFICATION';
@@ -449,16 +451,26 @@ export interface VitalLogPoint {
   id: string;
   timestamp: string;
   dateLabel: string;
-  systolic: number;
-  diastolic: number;
-  pulse: number;
-  spo2: number;
+  timeLabel?: string;
+  systolic?: number;
+  diastolic?: number;
+  systolicBP?: number;
+  diastolicBP?: number;
+  pulse?: number;
+  heartRate?: number;
+  spo2?: number;
+  spO2?: number;
   glucose?: number;
+  bloodGlucose?: number;
   temperature?: number;
   weight?: number;
+  weightKg?: number;
   altitude?: number;
+  altitudeMeters?: number;
   symptoms?: string;
   notes?: string;
+  source?: 'manual' | 'apple_health' | 'samsung_health';
+  deviceName?: string;
   integrity_seal?: string;
   verifiedBy?: string;
 }
@@ -494,6 +506,8 @@ export interface DatabaseSchema {
   doctors: any[];
   hospitals: any[];
   vitals: Record<string, VitalLogPoint[]>;
+  healthSyncQueue?: Record<string, VitalLogPoint[]>;
+  healthConnections?: Record<string, Record<string, any>>;
   patientRecords: Record<string, any[]>;
   appointments: any[];
   messages: any[];
@@ -595,6 +609,8 @@ function loadDatabase(): DatabaseSchema {
         doctors: Array.isArray(parsed.doctors) ? parsed.doctors : [],
         hospitals: Array.isArray(parsed.hospitals) && parsed.hospitals.length > 0 ? parsed.hospitals : seedHospitals,
         vitals: parsed.vitals && typeof parsed.vitals === 'object' ? parsed.vitals : {},
+        healthSyncQueue: parsed.healthSyncQueue && typeof parsed.healthSyncQueue === 'object' ? parsed.healthSyncQueue : {},
+        healthConnections: parsed.healthConnections && typeof parsed.healthConnections === 'object' ? parsed.healthConnections : {},
         patientRecords: parsed.patientRecords && typeof parsed.patientRecords === 'object' ? parsed.patientRecords : {},
         appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
         messages: Array.isArray(parsed.messages) ? parsed.messages : [],
@@ -612,6 +628,8 @@ function loadDatabase(): DatabaseSchema {
     doctors: [],
     hospitals: seedHospitals,
     vitals: {},
+    healthSyncQueue: {},
+    healthConnections: {},
     patientRecords: {},
     appointments: [],
     messages: [],
@@ -1126,6 +1144,160 @@ app.put('/api/users/:id', (req, res) => {
 // ----------------------------------------------------------------------------
 // VITALS TELEMETRY DATABASE APIS (PERSISTENT & CRYPTOGRAPHICALLY SEALED)
 // ----------------------------------------------------------------------------
+
+// Apple Health (iOS Shortcuts / HealthKit) & Samsung Health (Galaxy Ring / Health Connect) Companion Sync
+app.post('/api/vitals/health-sync', rateLimitMiddleware(60, 60000), (req, res) => {
+  try {
+    const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+    const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+
+    const body = req.body || {};
+    const userId = String(body.userId || body.user_id || 'usr_nepal').trim();
+    const rawSource = String(body.source || body.ecosystem || 'apple_health').toLowerCase();
+    const source: 'apple_health' | 'samsung_health' =
+      rawSource.includes('samsung') || rawSource.includes('galaxy') || rawSource.includes('health_connect')
+        ? 'samsung_health'
+        : 'apple_health';
+
+    const defaultDevice = source === 'apple_health' ? 'Apple Watch / Apple Health' : 'Samsung Galaxy Ring / Samsung Health';
+    const deviceName = String(body.deviceName || body.device || defaultDevice).slice(0, 120);
+
+    const rawSamples: any[] = Array.isArray(body.samples) && body.samples.length > 0
+      ? body.samples
+      : [body];
+
+    const normalizedPoints: VitalLogPoint[] = [];
+
+    for (const s of rawSamples) {
+      const hrRaw = s.heartRate ?? s.heart_rate ?? s.bpm ?? s.pulse;
+      const spo2Raw = s.spO2 ?? s.spo2 ?? s.sp_o2 ?? s.oxygenSaturation ?? s.oxygen_saturation;
+
+      let hr = hrRaw !== undefined && hrRaw !== null && hrRaw !== '' ? Number(hrRaw) : NaN;
+      let spo2 = spo2Raw !== undefined && spo2Raw !== null && spo2Raw !== '' ? Number(spo2Raw) : NaN;
+
+      // Normalize Apple Health decimal oxygen saturation (0.98 -> 98)
+      if (!isNaN(spo2) && spo2 > 0 && spo2 <= 1) {
+        spo2 = Math.round(spo2 * 100);
+      } else if (!isNaN(spo2)) {
+        spo2 = Math.round(spo2);
+      }
+
+      if (!isNaN(hr)) {
+        hr = Math.round(hr);
+      }
+
+      const validHr = !isNaN(hr) && hr >= 30 && hr <= 220;
+      const validSpO2 = !isNaN(spo2) && spo2 >= 50 && spo2 <= 100;
+
+      if (!validHr && !validSpO2) continue;
+
+      const parsedDate = s.timestamp ? new Date(s.timestamp) : new Date();
+      const safeDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+      const month = safeDate.toLocaleString('en-US', { month: 'short' });
+      const day = safeDate.getDate();
+      const hours = safeDate.getHours();
+      const mins = safeDate.getMinutes().toString().padStart(2, '0');
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      const hour12 = hours % 12 || 12;
+
+      const sampleDevice = String(s.deviceName || s.device || deviceName).slice(0, 120);
+      const id = String(s.id || `${source}_${safeDate.getTime()}_${Math.random().toString(36).slice(2, 6)}`).replace(/[^a-zA-Z0-9_\-]/g, '_');
+
+      const pt: VitalLogPoint = {
+        id,
+        timestamp: safeDate.toISOString(),
+        dateLabel: `${month} ${day}`,
+        timeLabel: `${hour12}:${mins} ${ampm}`,
+        heartRate: validHr ? hr : 72,
+        pulse: validHr ? hr : 72,
+        spO2: validSpO2 ? spo2 : 98,
+        spo2: validSpO2 ? spo2 : 98,
+        systolicBP: Number(s.systolicBP || s.systolic || 120),
+        diastolicBP: Number(s.diastolicBP || s.diastolic || 80),
+        bloodGlucose: Number(s.bloodGlucose || s.glucose || 95),
+        temperature: Number(s.temperature || 98.4),
+        altitudeMeters: Number(s.altitudeMeters || s.altitude || 1400),
+        source,
+        deviceName: sampleDevice,
+        notes: String(s.notes || `Synced from ${source === 'apple_health' ? 'Apple Health' : 'Samsung Health'} (${sampleDevice})`).slice(0, 500)
+      };
+      pt.integrity_seal = generateIntegritySeal(pt);
+      normalizedPoints.push(pt);
+    }
+
+    if (normalizedPoints.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Provide at least one valid heartRate (30-220 bpm) or spO2 (50-100%) reading.'
+      });
+    }
+
+    if (!serverDb.healthSyncQueue) serverDb.healthSyncQueue = {};
+    if (!serverDb.healthSyncQueue[userId]) serverDb.healthSyncQueue[userId] = [];
+    if (!serverDb.vitals[userId]) serverDb.vitals[userId] = [];
+    if (!serverDb.healthConnections) serverDb.healthConnections = {};
+    if (!serverDb.healthConnections[userId]) serverDb.healthConnections[userId] = {};
+
+    for (const pt of normalizedPoints) {
+      const qIdx = serverDb.healthSyncQueue[userId].findIndex((x) => x.id === pt.id);
+      if (qIdx >= 0) serverDb.healthSyncQueue[userId][qIdx] = pt;
+      else serverDb.healthSyncQueue[userId].push(pt);
+
+      const vIdx = serverDb.vitals[userId].findIndex((x) => x.id === pt.id);
+      if (vIdx >= 0) serverDb.vitals[userId][vIdx] = pt;
+      else serverDb.vitals[userId].push(pt);
+    }
+
+    // Keep queue bounded cleanly
+    if (serverDb.healthSyncQueue[userId].length > 100) {
+      serverDb.healthSyncQueue[userId] = serverDb.healthSyncQueue[userId].slice(-100);
+    }
+
+    const latest = normalizedPoints[normalizedPoints.length - 1];
+    const connectionRecord = {
+      ecosystem: source,
+      connected: true,
+      deviceModel: latest.deviceName || deviceName,
+      lastSyncedAt: new Date().toISOString(),
+      importedCount: (serverDb.healthConnections[userId][source]?.importedCount || 0) + normalizedPoints.length,
+      latestHeartRate: latest.heartRate,
+      latestSpO2: latest.spO2,
+      syncMethod: 'mobile_bridge'
+    };
+    serverDb.healthConnections[userId][source] = connectionRecord;
+
+    saveDatabase(serverDb);
+    logSecurityEvent(
+      ip,
+      'HEALTH_APP_SYNC',
+      userId,
+      'info',
+      `Synced ${normalizedPoints.length} telemetry reading(s) from ${source} (${deviceName}) for ${userId}.`
+    );
+
+    return res.json({
+      success: true,
+      syncedCount: normalizedPoints.length,
+      latest,
+      readings: normalizedPoints,
+      connection: connectionRecord
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Health sync error' });
+  }
+});
+
+app.get('/api/vitals/health-sync/:userId', (req, res) => {
+  const { userId } = req.params;
+  const readings = serverDb.healthSyncQueue?.[userId] || [];
+  const connections = serverDb.healthConnections?.[userId] || {};
+  res.json({
+    success: true,
+    readings,
+    connections,
+    count: readings.length
+  });
+});
 
 // Get Vitals for a User
 app.get('/api/vitals/:userId', (req, res) => {
@@ -2195,6 +2367,582 @@ app.post('/api/nmc/verify', rateLimitMiddleware(60, 60000), async (req, res) => 
   return res.status(404).json(result);
 });
 
+// ============================================================================
+// DYNAMIC SEO ENGINE: ROBOTS.TXT, SITEMAP.XML, SCHEMA.ORG JSON-LD & META INJECTION
+// ============================================================================
+function escapeHtmlAttr(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeXml(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function resolvePublicOrigin(req: express.Request): string {
+  const configured = (process.env.APP_URL || process.env.SHARED_APP_URL || '').trim().replace(/\/+$/, '');
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured;
+  }
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : String(forwardedProto || req.protocol || 'http'))
+    .split(',')[0]
+    .trim();
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const host = (Array.isArray(forwardedHost) ? forwardedHost[0] : String(forwardedHost || req.get('host') || `localhost:${PORT}`))
+    .split(',')[0]
+    .trim();
+  return `${proto}://${host}`;
+}
+
+interface RouteSeoMeta {
+  canonicalPath: string;
+  title: string;
+  description: string;
+  heading: string;
+  breadcrumbName: string;
+  robots: string;
+}
+
+function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
+  const clean = reqPath.toLowerCase().replace(/\/+$/, '') || '/';
+  const isNp = lang === 'np';
+
+  switch (clean) {
+    case '/doctors':
+    case '/nmc':
+    case '/nmc-verification':
+      return {
+        canonicalPath: clean === '/nmc' ? '/nmc' : '/doctors',
+        title: isNp ? 'NMC प्रमाणित डाक्टर सूची | XENON HEALTH' : 'NMC Verified Doctors Nepal | XENON HEALTH',
+        description: isNp
+          ? 'नेपाल मेडिकल काउन्सिल (NMC) बाट प्रमाणित विशेषज्ञ डाक्टरहरूको लाइसेन्स जाँच्नुहोस् र तत्काल भिडियो परामर्श लिनुहोस्।'
+          : 'Search and verify Nepal Medical Council (NMC) registered specialist doctors, inspect credentials, and book OPD video consultations.',
+        heading: isNp ? 'नेपाल मेडिकल काउन्सिल (NMC) प्रमाणित विशेषज्ञ डाक्टर सूची' : 'NMC Verified Specialist Doctors & Council Registry',
+        breadcrumbName: 'NMC Verified Doctors',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/hospitals':
+      return {
+        canonicalPath: '/hospitals',
+        title: isNp ? 'अस्पताल तथा आईसीयू सूची | XENON HEALTH' : 'Hospitals & Emergency ICU Nepal | XENON HEALTH',
+        description: isNp
+          ? 'काठमाडौँ तथा नेपालभरिका अस्पतालहरू, आईसीयू बेड उपलब्धता तथा विशेषज्ञ सेवाहरूको विस्तृत विवरण।'
+          : 'Explore accredited hospitals in Kathmandu and across Nepal with 24/7 ICU beds, trauma care, oxygen supply, and live GPS routing.',
+        heading: isNp ? 'नेपालका अस्पताल, २४/७ आईसीयू तथा आपतकालीन सेवा सूची' : 'Nepal Hospitals & 24/7 Emergency ICU Directory',
+        breadcrumbName: 'Hospitals & ICU Directory',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/emergency':
+      return {
+        canonicalPath: '/emergency',
+        title: isNp ? 'आपतकालीन १०२ एम्बुलेन्स | XENON HEALTH' : 'Emergency 102 Ambulance Nepal | XENON HEALTH',
+        description: isNp
+          ? 'नेपाल आपतकालीन १०२ एम्बुलेन्स सेवा, आपतकालीन वार्ड तथा जीवनरक्षक हटलाइन तत्काल सम्पर्क गर्नुहोस्।'
+          : 'Instant 102 ambulance SOS dispatch in Nepal, live GPS trauma coordination, Nepal Army air rescue hotlines, and emergency contacts.',
+        heading: isNp ? 'नेपाल आपतकालीन १०२ एम्बुलेन्स तथा उद्धार केन्द्र' : 'Emergency 102 Ambulance & Trauma Dispatch Nepal',
+        breadcrumbName: 'Emergency 102 SOS',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/altitude':
+    case '/offline-guide':
+      return {
+        canonicalPath: '/altitude',
+        title: isNp ? 'हिमाली प्राथमिक उपचार गाइड | XENON HEALTH' : 'Altitude Sickness First Aid Guide | XENON HEALTH',
+        description: isNp
+          ? 'हिमाली यात्रामा लाग्ने लेक लाग्ने समस्या (AMS, HAPE, HACE) को प्राथमिक उपचार, रोकथाम तथा औषधी गाइड।'
+          : 'Clinical high-altitude sickness (AMS, HAPE, HACE) first-aid protocols, Lake Louise calculator, and offline Nepal trekking safety.',
+        heading: isNp ? 'हिमाली प्राथमिक उपचार तथा लेक लाग्ने गाइड' : 'Offline Mountain First-Aid & Altitude Sickness Guide',
+        breadcrumbName: 'Altitude First Aid',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/location-medevac':
+    case '/map':
+      return {
+        canonicalPath: '/location-medevac',
+        title: isNp ? 'लाइभ जीपीएस अस्पताल र उद्धार नक्सा | XENON HEALTH' : 'Live GPS Hospital & Medevac Map | XENON HEALTH',
+        description: isNp
+          ? 'तपाईंको जीपीएस स्थानबाट नजिकैको अस्पताल, एम्बुलेन्स मार्ग तथा हेलिकप्टर उद्धार बेस नक्सामा हेर्नुहोस्।'
+          : 'Locate the nearest emergency hospitals, ambulance dispatch routes, and air medevac helipads across Nepal on an interactive map.',
+        heading: isNp ? 'लाइभ जीपीएस अस्पताल र हवाई उद्धार नक्सा' : 'Live GPS Hospital Radar & Air Medevac Map',
+        breadcrumbName: 'GPS Medevac Map',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/book':
+      return {
+        canonicalPath: '/book',
+        title: isNp ? 'विशेषज्ञ डाक्टर बुकिङ | XENON HEALTH' : 'Book Specialist OPD Consultation | XENON HEALTH',
+        description: isNp
+          ? 'नेपालका प्रमाणित विशेषज्ञ डाक्टरहरूसँग अनलाइन भिडियो वा अस्पताल OPD अपोइन्टमेन्ट बुक गर्नुहोस्।'
+          : 'Schedule online HD video or in-person OPD consultations with NMC-verified cardiologists, physicians, and specialists in Nepal.',
+        heading: isNp ? 'विशेषज्ञ डाक्टर OPD परामर्श बुकिङ' : 'Book Specialist OPD Video & Clinic Consultations',
+        breadcrumbName: 'Book Consultation',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/dashboard':
+      return {
+        canonicalPath: '/dashboard',
+        title: isNp ? 'स्वास्थ्य ड्यासबोर्ड | XENON HEALTH' : 'Patient Health & Vitals Dashboard | XENON HEALTH',
+        description: isNp
+          ? 'Apple Health र Samsung Health बाट मुटुको गति र SpO2 सिंक गर्नुहोस् र दैनिक स्वास्थ्य ट्र्याक गर्नुहोस्।'
+          : 'Monitor daily heart rate and SpO2 from Apple Health or Samsung Health, review upcoming OPD visits, and access Xenon AI triage.',
+        heading: isNp ? 'बिरामी स्वास्थ्य तथा भाइटल्स ड्यासबोर्ड' : 'Patient Health & Apple/Samsung Vitals Dashboard',
+        breadcrumbName: 'Patient Dashboard',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/records':
+      return {
+        canonicalPath: '/records',
+        title: isNp ? 'मेडिकल रेकर्ड र भाइटल्स | XENON HEALTH' : 'Medical Records & Vitals Vault | XENON HEALTH',
+        description: isNp
+          ? 'तपाईंको डिजिटल मेडिकल रेकर्ड, भाइटल चेकलिस्ट तथा डिजिटल प्रेस्क्रिप्सन सुरक्षित रूपमा हेर्नुहोस्।'
+          : 'Access your encrypted digital prescriptions, Apple & Samsung Health vitals history, and chronic care checklists in one vault.',
+        heading: isNp ? 'डिजिटल मेडिकल रेकर्ड र भाइटल्स भल्ट' : 'Digital Medical Records, Prescriptions & Vitals Vault',
+        breadcrumbName: 'Medical Records',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/lab':
+      return {
+        canonicalPath: '/lab',
+        title: isNp ? 'ल्याब र रेडियोलोजी रिपोर्ट | XENON HEALTH' : 'Diagnostic Lab & Radiology Reports | XENON HEALTH',
+        description: isNp
+          ? 'रगत परीक्षण, एक्स-रे, एमआरआई तथा प्रयोगशाला रिपोर्टहरू सुरक्षित रूपमा भण्डारण र विश्लेषण गर्नुहोस्।'
+          : 'Store, organize, and review blood panels, X-ray, MRI, and diagnostic lab reports securely with your Xenon Health profile.',
+        heading: isNp ? 'प्रयोगशाला र रेडियोलोजी अभिलेख' : 'Diagnostic Lab & Radiology Report Archive',
+        breadcrumbName: 'Lab & Radiology',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+    case '/developer':
+      return {
+        canonicalPath: '/developer',
+        title: 'Developer Console & Operations | XENON HEALTH',
+        description: 'Internal system operations and clinical registry administration console for XENON HEALTH Nepal.',
+        heading: 'Developer Operations Console',
+        breadcrumbName: 'Developer Console',
+        robots: 'noindex, nofollow'
+      };
+    case '/xenon':
+    case '/':
+    default:
+      return {
+        canonicalPath: clean === '/xenon' ? '/xenon' : '/',
+        title: isNp ? 'जेनोन AI स्वास्थ्य ट्राइएज | XENON HEALTH' : 'XENON HEALTH – AI Telemedicine & Doctors Nepal',
+        description: isNp
+          ? 'नेपालका लागि AI टेलिमेडिसिन, NMC डाक्टर प्रमाणीकरण, १०२ एम्बुलेन्स तथा Apple/Samsung Health भाइटल्स सेवा।'
+          : 'Consult NMC-verified doctors in Nepal, run 24/7 Xenon AI clinical triage, sync Apple & Samsung Health vitals, and find ICU care.',
+        heading: isNp
+          ? 'XENON HEALTH – नेपालको AI टेलिमेडिसिन र NMC डाक्टर प्लेटफर्म'
+          : 'XENON HEALTH – AI Telemedicine & NMC Verified Doctors Nepal',
+        breadcrumbName: 'Xenon AI Triage',
+        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+      };
+  }
+}
+
+function getSeoDoctors(): any[] {
+  const dbDocs = Array.isArray(serverDb?.doctors) ? serverDb.doctors : [];
+  const seen = new Set(dbDocs.map((d: any) => d?.id).filter(Boolean));
+  return [...dbDocs, ...INITIAL_DOCTORS.filter((d) => !seen.has(d.id))];
+}
+
+function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
+  const canonicalUrl = `${origin}${meta.canonicalPath}`;
+  const graph: any[] = [
+    {
+      '@type': 'WebSite',
+      '@id': `${origin}/#website`,
+      name: 'XENON HEALTH',
+      alternateName: 'Xenon Health Nepal',
+      url: origin,
+      inLanguage: ['en', 'ne'],
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${origin}/doctors?q={search_term_string}`,
+        'query-input': 'required name=search_term_string'
+      }
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${origin}/#app`,
+      name: 'XENON HEALTH',
+      url: canonicalUrl,
+      description: meta.description,
+      applicationCategory: 'HealthApplication',
+      operatingSystem: 'All, iOS, Android, Web',
+      inLanguage: ['en', 'ne'],
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'NPR',
+        description: 'Free 24/7 AI Triage, NMC Doctor Verification & Emergency Directory'
+      },
+      featureList: [
+        'Nepal Medical Council (NMC) License Registry Verification',
+        'Xenon AI 24/7 Clinical Symptom Triage',
+        'Apple Health & Samsung Health Heart Rate and SpO2 Sync',
+        'Verified Specialist Doctor OPD Consultations with Google Calendar',
+        'Live Kathmandu & Nepal Hospital ICU Bed Directory',
+        'Emergency SOS 102 Ambulance Hotline & Air Medevac Map',
+        'Himalayan High Altitude Sickness (AMS/HAPE/HACE) Offline Guide'
+      ]
+    },
+    {
+      '@type': 'MedicalOrganization',
+      '@id': `${origin}/#organization`,
+      name: 'XENON HEALTH Nepal',
+      url: origin,
+      logo: `${origin}/favicon.svg`,
+      image: `${origin}/og-image.svg`,
+      areaServed: {
+        '@type': 'Country',
+        name: 'Nepal'
+      },
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: 'Kathmandu',
+        addressRegion: 'Bagmati Province',
+        addressCountry: 'NP'
+      },
+      contactPoint: {
+        '@type': 'ContactPoint',
+        telephone: '+977-1-102',
+        contactType: 'emergency',
+        areaServed: 'NP',
+        availableLanguage: ['English', 'Nepali']
+      }
+    },
+    {
+      '@type': 'BreadcrumbList',
+      '@id': `${canonicalUrl}#breadcrumb`,
+      itemListElement:
+        meta.canonicalPath === '/'
+          ? [
+              {
+                '@type': 'ListItem',
+                position: 1,
+                name: 'XENON HEALTH Home',
+                item: origin
+              }
+            ]
+          : [
+              {
+                '@type': 'ListItem',
+                position: 1,
+                name: 'Home',
+                item: origin
+              },
+              {
+                '@type': 'ListItem',
+                position: 2,
+                name: meta.breadcrumbName,
+                item: canonicalUrl
+              }
+            ]
+    }
+  ];
+
+  if (meta.canonicalPath === '/doctors' || meta.canonicalPath === '/nmc') {
+    const docs = getSeoDoctors().slice(0, 12);
+    if (docs.length > 0) {
+      graph.push({
+        '@type': 'ItemList',
+        '@id': `${canonicalUrl}#doctors`,
+        name: 'NMC Verified Specialist Doctors in Nepal',
+        numberOfItems: docs.length,
+        itemListElement: docs.map((d: any, index: number) => ({
+          '@type': 'ListItem',
+          position: index + 1,
+          item: {
+            '@type': 'Physician',
+            name: d.name,
+            medicalSpecialty: d.specialty,
+            identifier: d.nmc_number,
+            url: `${origin}/doctors?doctor=${encodeURIComponent(d.id || '')}`,
+            worksFor: {
+              '@type': 'Hospital',
+              name: d.hospital
+            }
+          }
+        }))
+      });
+    }
+  } else if (meta.canonicalPath === '/hospitals') {
+    const hosps = Array.isArray(serverDb?.hospitals) ? serverDb.hospitals.slice(0, 12) : [];
+    if (hosps.length > 0) {
+      graph.push({
+        '@type': 'ItemList',
+        '@id': `${canonicalUrl}#hospitals`,
+        name: 'Accredited Hospitals & Emergency ICU Centers in Nepal',
+        numberOfItems: hosps.length,
+        itemListElement: hosps.map((h: any, index: number) => ({
+          '@type': 'ListItem',
+          position: index + 1,
+          item: {
+            '@type': 'Hospital',
+            name: h.name,
+            telephone: h.emergency || h.phone,
+            address: {
+              '@type': 'PostalAddress',
+              streetAddress: h.address,
+              addressLocality: h.district || 'Kathmandu',
+              addressCountry: 'NP'
+            }
+          }
+        }))
+      });
+    }
+  }
+
+  if (['/', '/xenon', '/doctors', '/nmc', '/emergency', '/altitude'].includes(meta.canonicalPath)) {
+    graph.push({
+      '@type': 'FAQPage',
+      '@id': `${origin}/#faq`,
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: "How do I verify a doctor's NMC registration number in Nepal?",
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'On XENON HEALTH, open /nmc or click any doctor badge to verify their Nepal Medical Council (NMC) number, Council Standing, MBBS/MD/MS credentials, and digital seal.'
+          }
+        },
+        {
+          '@type': 'Question',
+          name: 'What is the emergency ambulance telephone number in Nepal?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'The national emergency ambulance hotline across Nepal is 102. XENON HEALTH provides one-tap 102 SOS dispatch, GPS hospital radar, and Nepal Army Air Rescue (+977-01-4246950) coordination.'
+          }
+        },
+        {
+          '@type': 'Question',
+          name: 'Can I sync Apple Health and Samsung Health vitals with XENON HEALTH?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Patients can import and sync heart rate and SpO2 readings from Apple Health (Apple Watch) and Samsung Health (Galaxy Watch / Galaxy Ring) into their XENON HEALTH dashboard.'
+          }
+        },
+        {
+          '@type': 'Question',
+          name: 'How do you treat High Altitude Sickness (AMS, HAPE, HACE) in Nepal?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Immediate descent by 500 to 1000 meters is critical for severe AMS, HAPE, or HACE, alongside supplemental oxygen and Acetazolamide (Diamox) or Dexamethasone per clinical altitude protocols.'
+          }
+        }
+      ]
+    });
+  }
+
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
+}
+
+function renderSeoHtml(templateHtml: string, req: express.Request): string {
+  const origin = resolvePublicOrigin(req);
+  const lang: 'en' | 'np' = req.query.lang === 'np' ? 'np' : 'en';
+  const meta = getRouteSeoMeta(req.path, lang);
+  const canonicalUrl = `${origin}${meta.canonicalPath}`;
+  const ogImageUrl = `${origin}/og-image.svg`;
+  const jsonLd = buildRouteJsonLd(origin, meta);
+
+  let html = templateHtml;
+
+  html = html.replace(/<html lang="[^"]*">/i, `<html lang="${lang === 'np' ? 'ne' : 'en'}">`);
+  html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(meta.title)}</title>`);
+  html = html.replace(
+    /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="description" content="${escapeHtmlAttr(meta.description)}" />`
+  );
+  html = html.replace(
+    /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="robots" content="${escapeHtmlAttr(meta.robots)}" />`
+  );
+  html = html.replace(
+    /<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="googlebot" content="${escapeHtmlAttr(meta.robots.split(',')[0].trim() === 'noindex' ? 'noindex, nofollow' : 'index, follow')}" />`
+  );
+  html = html.replace(
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`
+  );
+  html = html.replace(
+    /<link\s+rel="alternate"\s+hreflang="en"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="en" href="${escapeHtmlAttr(`${canonicalUrl}?lang=en`)}" />`
+  );
+  html = html.replace(
+    /<link\s+rel="alternate"\s+hreflang="ne"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="ne" href="${escapeHtmlAttr(`${canonicalUrl}?lang=np`)}" />`
+  );
+  html = html.replace(
+    /<link\s+rel="alternate"\s+hreflang="x-default"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="alternate" hreflang="x-default" href="${escapeHtmlAttr(canonicalUrl)}" />`
+  );
+
+  html = html.replace(
+    /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:title" content="${escapeHtmlAttr(meta.title)}" />`
+  );
+  html = html.replace(
+    /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:description" content="${escapeHtmlAttr(meta.description)}" />`
+  );
+  html = html.replace(
+    /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`
+  );
+  html = html.replace(
+    /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
+    `<meta property="og:image" content="${escapeHtmlAttr(ogImageUrl)}" />`
+  );
+  html = html.replace(
+    /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:title" content="${escapeHtmlAttr(meta.title)}" />`
+  );
+  html = html.replace(
+    /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:description" content="${escapeHtmlAttr(meta.description)}" />`
+  );
+  html = html.replace(
+    /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="twitter:image" content="${escapeHtmlAttr(ogImageUrl)}" />`
+  );
+  html = html.replace(
+    /<script id="xenon-ld-json" type="application\/ld\+json">[\s\S]*?<\/script>/i,
+    `<script id="xenon-ld-json" type="application/ld+json">\n${jsonLd}\n    </script>`
+  );
+
+  let directorySnippet = '';
+  if (meta.canonicalPath === '/doctors' || meta.canonicalPath === '/nmc') {
+    const docs = getSeoDoctors().slice(0, 10);
+    if (docs.length > 0) {
+      directorySnippet = `<section><h2>Verified Nepal Medical Council Doctors</h2><ul>${docs
+        .map(
+          (d: any) =>
+            `<li><a href="/doctors?doctor=${encodeURIComponent(d.id || '')}">${escapeHtmlAttr(d.name)}</a> – ${escapeHtmlAttr(
+              d.specialty
+            )} (${escapeHtmlAttr(d.nmc_number)}, ${escapeHtmlAttr(d.hospital)})</li>`
+        )
+        .join('')}</ul></section>`;
+    }
+  } else if (meta.canonicalPath === '/hospitals') {
+    const hosps = Array.isArray(serverDb?.hospitals) ? serverDb.hospitals.slice(0, 10) : [];
+    if (hosps.length > 0) {
+      directorySnippet = `<section><h2>Accredited Hospitals &amp; Emergency Centers</h2><ul>${hosps
+        .map(
+          (h: any) =>
+            `<li>${escapeHtmlAttr(h.name)} – ${escapeHtmlAttr(h.district || 'Kathmandu')} (${escapeHtmlAttr(
+              h.emergency || h.phone || '102'
+            )})</li>`
+        )
+        .join('')}</ul></section>`;
+    }
+  }
+
+  const crawlerFallback = `<div id="root">
+      <main aria-label="${escapeHtmlAttr(meta.heading)}">
+        <h1>${escapeHtmlAttr(meta.heading)}</h1>
+        <p>${escapeHtmlAttr(meta.description)}</p>
+        ${directorySnippet}
+        <nav aria-label="Primary Healthcare Services">
+          <ul>
+            <li><a href="/xenon">Xenon AI 24/7 Clinical Triage</a></li>
+            <li><a href="/doctors">NMC Verified Specialist Doctors Directory</a></li>
+            <li><a href="/nmc">Nepal Medical Council (NMC) License Verification</a></li>
+            <li><a href="/hospitals">Nepal Hospitals &amp; Emergency ICU Directory</a></li>
+            <li><a href="/emergency">Emergency 102 Ambulance &amp; Air Rescue Hotlines</a></li>
+            <li><a href="/altitude">High Altitude Sickness (AMS / HAPE / HACE) Guide</a></li>
+            <li><a href="/location-medevac">Live GPS Hospital &amp; Air Medevac Map</a></li>
+          </ul>
+        </nav>
+      </main>
+    </div>`;
+
+  html = html.replace(/<div id="root">[\s\S]*?<\/div>/i, crawlerFallback);
+  return html;
+}
+
+// Dynamic Robots.txt matching live host/APP_URL
+app.get('/robots.txt', (req, res) => {
+  const origin = resolvePublicOrigin(req);
+  const body = `# Robots.txt for XENON HEALTH Nepal (${origin})
+User-agent: *
+Allow: /
+Allow: /xenon
+Allow: /doctors
+Allow: /nmc
+Allow: /hospitals
+Allow: /emergency
+Allow: /altitude
+Allow: /location-medevac
+Allow: /book
+Allow: /records
+Allow: /lab
+
+# Disallow private developer console and API endpoints
+Disallow: /developer
+Disallow: /api/
+
+Sitemap: ${origin}/sitemap.xml
+`;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.status(200).send(body);
+});
+
+// Dynamic XML Sitemap with live host, hreflang alternates, and doctor deep-links
+app.get('/sitemap.xml', (req, res) => {
+  const origin = resolvePublicOrigin(req);
+  const lastmod = new Date().toISOString().slice(0, 10);
+
+  const staticRoutes = [
+    { path: '/', changefreq: 'daily', priority: '1.0', multilingual: true },
+    { path: '/xenon', changefreq: 'daily', priority: '0.95', multilingual: true },
+    { path: '/doctors', changefreq: 'daily', priority: '0.95', multilingual: true },
+    { path: '/nmc', changefreq: 'daily', priority: '0.95', multilingual: true },
+    { path: '/emergency', changefreq: 'weekly', priority: '0.90', multilingual: true },
+    { path: '/hospitals', changefreq: 'weekly', priority: '0.85', multilingual: true },
+    { path: '/altitude', changefreq: 'weekly', priority: '0.85', multilingual: true },
+    { path: '/location-medevac', changefreq: 'weekly', priority: '0.85', multilingual: true },
+    { path: '/book', changefreq: 'weekly', priority: '0.80', multilingual: false },
+    { path: '/records', changefreq: 'monthly', priority: '0.75', multilingual: false },
+    { path: '/lab', changefreq: 'monthly', priority: '0.75', multilingual: false }
+  ];
+
+  const doctorRoutes = getSeoDoctors()
+    .slice(0, 25)
+    .filter((d: any) => d && d.id)
+    .map((d: any) => ({
+      path: `/doctors?doctor=${encodeURIComponent(String(d.id))}`,
+      changefreq: 'weekly',
+      priority: '0.80',
+      multilingual: false
+    }));
+
+  const urlsXml = [...staticRoutes, ...doctorRoutes]
+    .map((entry) => {
+      const fullUrl = `${origin}${entry.path}`;
+      const hreflangXml = entry.multilingual
+        ? `\n    <xhtml:link rel="alternate" hreflang="en" href="${escapeXml(`${fullUrl}?lang=en`)}"/>\n    <xhtml:link rel="alternate" hreflang="ne" href="${escapeXml(`${fullUrl}?lang=np`)}"/>`
+        : '';
+      return `  <url>\n    <loc>${escapeXml(fullUrl)}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>${hreflangXml}\n  </url>`;
+    })
+    .join('\n');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urlsXml}\n</urlset>\n`;
+
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=1800');
+  res.status(200).send(xml);
+});
+
 // Secure Global Error-Handling Middleware (Never leaks server internals or stack traces)
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error('Secure handled server error:', err?.message || err);
@@ -2205,19 +2953,45 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   });
 });
 
-// Start dev server or production static handler
+// Start dev server or production static handler with route-specific SEO HTML rendering
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
+
+    app.get('*', async (req, res, next) => {
+      if (req.path.startsWith('/api/') || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
+        return next();
+      }
+      try {
+        const indexPath = path.join(process.cwd(), 'index.html');
+        const rawTemplate = fs.readFileSync(indexPath, 'utf-8');
+        const seoHtml = renderSeoHtml(rawTemplate, req);
+        const transformed = await vite.transformIndexHtml(req.originalUrl, seoHtml);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
+      } catch (e: any) {
+        vite.ssrFixStacktrace(e);
+        next(e);
+      }
+    });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const distIndexPath = path.join(distPath, 'index.html');
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/') || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
+        return next();
+      }
+      try {
+        const rawTemplate = fs.readFileSync(distIndexPath, 'utf-8');
+        const seoHtml = renderSeoHtml(rawTemplate, req);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(seoHtml);
+      } catch (e) {
+        res.sendFile(distIndexPath);
+      }
     });
   }
 

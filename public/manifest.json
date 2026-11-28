@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "XENON HEALTH — Telemedicine Nepal",
+  "name": "XENON HEALTH – AI Telemedicine Nepal",
   "short_name": "XenonHealth",
-  "description": "Next-gen digital healthcare and AI clinical triage platform for Nepal with offline-to-online background sync.",
+  "description": "Consult NMC-verified doctors in Nepal, run 24/7 Xenon AI clinical triage, sync Apple & Samsung Health vitals, and find ICU care.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -11,9 +11,32 @@
   "background_color": "#0B1120",
   "icons": [
     {
-      "src": "/favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
-      "type": "image/x-icon"
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Find NMC Doctors",
+      "url": "/doctors",
+      "description": "Verify NMC license numbers and book specialist doctors"
+    },
+    {
+      "name": "Emergency 102 SOS",
+      "url": "/emergency",
+      "description": "Call 102 ambulance and access Nepal emergency hotlines"
+    },
+    {
+      "name": "Hospitals & ICU",
+      "url": "/hospitals",
+      "description": "Find hospitals with 24/7 ICU and trauma care in Nepal"
+    },
+    {
+      "name": "Altitude First Aid",
+      "url": "/altitude",
+      "description": "Offline Himalayan AMS, HAPE, and HACE medical protocols"
     }
   ]
 }

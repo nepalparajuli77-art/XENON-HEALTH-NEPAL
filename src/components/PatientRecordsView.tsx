@@ -49,6 +49,7 @@ interface PatientRecordsViewProps {
   onOpenConsultation?: () => void;
   onUpdateUser?: (updatedUser: UserType) => void;
   onUpdateAppointment?: (updatedApt: Appointment) => void;
+  onConsultXenonAi?: (prompt: string) => void;
 }
 
 export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
@@ -62,7 +63,8 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
   onCancelAppointment,
   onOpenConsultation,
   onUpdateUser,
-  onUpdateAppointment
+  onUpdateAppointment,
+  onConsultXenonAi
 }) => {
   const [activeTab, setActiveTab] = useState<'vitals' | 'appointments' | 'prescriptions' | 'timeline' | 'calendar'>('vitals');
   const [selectedAptId, setSelectedAptId] = useState<string>(appointments[0]?.id || '');
@@ -504,6 +506,7 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
           currentUser={currentUser}
           language={language}
           onOpenConsultation={onOpenConsultation}
+          onConsultXenonAi={onConsultXenonAi}
           onUpdateUserVitals={(vitals) => {
             if (onUpdateUser) {
               onUpdateUser({

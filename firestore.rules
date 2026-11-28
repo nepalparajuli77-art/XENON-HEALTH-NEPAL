@@ -11,12 +11,59 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidVitalLog(data, userId) {
+      return data.keys().hasAll(['id', 'userId', 'timestamp', 'heartRate', 'spO2', 'source'])
+        && data.keys().hasOnly(['id', 'userId', 'timestamp', 'dateLabel', 'timeLabel', 'heartRate', 'spO2', 'systolicBP', 'diastolicBP', 'bloodGlucose', 'temperature', 'weightKg', 'altitudeMeters', 'source', 'deviceName', 'notes'])
+        && data.userId == userId
+        && data.id is string && data.id.size() <= 128
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.heartRate is number && data.heartRate >= 30 && data.heartRate <= 220
+        && data.spO2 is number && data.spO2 >= 50 && data.spO2 <= 100
+        && data.source in ['manual', 'apple_health', 'samsung_health']
+        && (!('deviceName' in data) || (data.deviceName is string && data.deviceName.size() <= 120))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    function isValidHealthConnection(data, userId) {
+      return data.keys().hasAll(['ecosystem', 'userId', 'connected', 'deviceModel', 'importedCount', 'syncMethod'])
+        && data.keys().hasOnly(['ecosystem', 'userId', 'connected', 'deviceModel', 'lastSyncedAt', 'importedCount', 'latestHeartRate', 'latestSpO2', 'syncMethod'])
+        && data.userId == userId
+        && data.ecosystem in ['apple_health', 'samsung_health']
+        && data.connected is bool
+        && data.deviceModel is string && data.deviceModel.size() <= 120
+        && data.importedCount is number && data.importedCount >= 0
+        && data.syncMethod in ['export_file', 'mobile_bridge']
+        && (!('lastSyncedAt' in data) || data.lastSyncedAt == null || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 64))
+        && (!('latestHeartRate' in data) || (data.latestHeartRate is number && data.latestHeartRate >= 30 && data.latestHeartRate <= 220))
+        && (!('latestSpO2' in data) || (data.latestSpO2 is number && data.latestSpO2 >= 50 && data.latestSpO2 <= 100));
+    }
+
     // Users Collection: Users manage their own profile; authenticated users can read practitioner profiles
     match /users/{userId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() && request.auth.uid == userId;
       allow update: if isAuthenticated() && request.auth.uid == userId;
       allow delete: if false; // Profiles are soft-deleted or preserved for medical audits
+
+      // Owner-scoped Vitals Telemetry Logs (Apple Health, Samsung Health, and manual checkpoints)
+      match /vitals_logs/{logId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(logId) && isValidVitalLog(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidId(logId) && isValidVitalLog(request.resource.data, userId) && request.resource.data.userId == resource.data.userId;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Owner-scoped Health App Connections (Apple Health & Samsung Health metadata)
+      match /health_connections/{connectionId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(connectionId) && isValidHealthConnection(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidId(connectionId) && isValidHealthConnection(request.resource.data, userId) && request.resource.data.userId == resource.data.userId;
+        allow delete: if isOwner(userId) && isValidId(connectionId);
+      }
     }
 
     // Appointments Collection

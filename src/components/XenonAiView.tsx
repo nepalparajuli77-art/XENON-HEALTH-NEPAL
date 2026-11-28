@@ -53,6 +53,8 @@ interface XenonAiViewProps {
   language: Language;
   onBookDoctor?: () => void;
   onNavigate?: (tab: string) => void;
+  initialTriagePrompt?: string | null;
+  onConsumeInitialPrompt?: () => void;
 }
 
 const MapTouchController: React.FC<{ target: { lat: number; lng: number } | null }> = ({ target }) => {
@@ -74,7 +76,9 @@ const MapTouchController: React.FC<{ target: { lat: number; lng: number } | null
 export const XenonAiView: React.FC<XenonAiViewProps> = ({
   language,
   onBookDoctor,
-  onNavigate
+  onNavigate,
+  initialTriagePrompt,
+  onConsumeInitialPrompt
 }) => {
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -330,6 +334,15 @@ export const XenonAiView: React.FC<XenonAiViewProps> = ({
     scrollToBottom();
   }, [messages, loading]);
 
+  const lastDispatchedPromptRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (initialTriagePrompt && initialTriagePrompt.trim() && lastDispatchedPromptRef.current !== initialTriagePrompt) {
+      lastDispatchedPromptRef.current = initialTriagePrompt;
+      handleSend(initialTriagePrompt);
+      onConsumeInitialPrompt?.();
+    }
+  }, [initialTriagePrompt]);
+
   const quickPrompts = [
     {
       label: language === 'np' ? '🩸 हात काटिएर गम्भीर रक्तस्राव' : '🩸 Deep Bleeding Hand Laceration',
@@ -547,6 +560,36 @@ export const XenonAiView: React.FC<XenonAiViewProps> = ({
           : `🚁 **NEPAL ARMY EMERGENCY AIR MEDEVAC**\n\n` +
             `1. **Nepal Army Air Rescue Hotline**: **+977-01-4246950** (Active 24/7)\n` +
             `2. **Fly Drone Delivery**: Currently not available yet (offline — no dispatch number)`;
+      } else if (
+        q.includes('spo2') ||
+        q.includes('tachycardia') ||
+        q.includes('bradycardia') ||
+        q.includes('hypox') ||
+        q.includes('heart rate') ||
+        q.includes('apple health') ||
+        q.includes('samsung health') ||
+        q.includes('bpm')
+      ) {
+        severity = q.includes('severe') || q.includes('critical') || q.includes('hypox') ? 'critical' : 'urgent';
+        spec = 'Cardiology & Pulmonology Triage';
+        hosp = 'Shahid Gangalal National Heart Centre, Bansbari';
+        coords = { lat: 27.7378, lng: 85.3326 };
+        steps = [
+          'Sit still and rest for 5–10 minutes; re-verify wearable reading on second rest check',
+          'Check for red flags: chest pressure, dizziness, shortness of breath, or bluish lips',
+          'If SpO2 < 90% at high altitude, initiate supplemental oxygen and descend immediately',
+          'Consult an NMC cardiologist or visit emergency if abnormal vitals persist at rest'
+        ];
+        replyText = language === 'np'
+          ? `⚠️ **वेयरएबल स्वास्थ्य अलर्ट मूल्याङ्कन (Heart Rate / SpO2 Triage)**\n\n` +
+            `१. ५-१० मिनेट शान्त भई आराम गर्नुहोस् र पुनः जाँच गर्नुहोस्।\n` +
+            `२. छाती दुख्ने, चक्कर लाग्ने वा सास फेर्न गाह्रो भएमा तुरुन्त आकस्मिक कक्ष वा १०२ एम्बुलेन्समा सम्पर्क गर्नुहोस्।\n` +
+            `३. SpO2 ९०% भन्दा कम छ र उच्च उचाइमा हुनुहुन्छ भने तुरुन्त तल झर्नुहोस्।`
+          : `⚠️ **WEARABLE VITALS TRIAGE ASSESSMENT (Heart Rate & SpO2)**\n\n` +
+            `1. **Resting Verification**: Sit calmly for 5–10 minutes and confirm whether elevated heart rate or reduced SpO2 persists at rest.\n` +
+            `2. **Assess Red Flags**: Seek urgent ER evaluation if accompanied by chest pain, dizziness, fainting, or shortness of breath.\n` +
+            `3. **Oxygen & Altitude**: For SpO2 < 90%, prioritize supplemental oxygen and immediate descent if at altitude.\n` +
+            `4. **Cardiology Follow-up**: Share your Apple Health / Samsung Health log with an NMC specialist.`;
       } else {
         severity = 'urgent';
         spec = 'Internal Medicine & Family Health';

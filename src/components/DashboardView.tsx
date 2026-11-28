@@ -38,6 +38,7 @@ import { Doctor, Hospital, Appointment, Prescription, Language, User, UserVitals
 import { t } from '../data/mockData';
 import { MedicationReminderCard } from './MedicationReminderCard';
 import { PersonalHealthVault } from './PersonalHealthVault';
+import { HealthAppSyncHub } from './HealthAppSyncHub';
 import { EditProfileModal } from './EditProfileModal';
 import { api } from '../services/api';
 
@@ -54,6 +55,7 @@ interface DashboardViewProps {
   onOpenAuth?: (mode?: 'login' | 'register-doctor' | 'register-patient') => void;
   onUpdateUser?: (updatedUser: User) => void;
   onUpdateAppointment?: (updatedApt: Appointment) => void;
+  onConsultXenonAi?: (prompt: string) => void;
 }
 
 // Interactive & Animated Appointment Status Badge with pulse transitions
@@ -159,7 +161,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   currentUser,
   onOpenAuth,
   onUpdateUser,
-  onUpdateAppointment
+  onUpdateAppointment,
+  onConsultXenonAi
 }) => {
   // Advice carousel index
   const [adviceIndex, setAdviceIndex] = useState(0);
@@ -492,6 +495,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* SECTION 2.5: Apple Health & Samsung Health Quick Vitals & Sync Widget */}
+      <HealthAppSyncHub
+        currentUser={activeUser}
+        language={language}
+        variant="dashboard"
+        onNavigateToVitals={() => onNavigate('records')}
+        onConsultXenonAi={onConsultXenonAi}
+        onUpdateUserVitals={(vitals) => {
+          if (currentUser && onUpdateUser) {
+            onUpdateUser({ ...currentUser, vitals });
+          }
+        }}
+      />
 
       {/* SECTION 3: Upload Their Own Data (Personalized Health Vault) */}
       <section>
