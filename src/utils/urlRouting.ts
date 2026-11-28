@@ -35,6 +35,7 @@ export const ROUTE_TAB_MAP: Record<string, string> = {
 export interface ParsedUrlState {
   tab: string | null;
   doctorId: string | null;
+  hospitalId: string | null;
   authMode: 'login' | 'register-doctor' | 'register-patient' | null;
   lang: Language | null;
   subTab: string | null;
@@ -50,6 +51,7 @@ export function parseCurrentUrl(): ParsedUrlState {
     return {
       tab: null,
       doctorId: null,
+      hospitalId: null,
       authMode: null,
       lang: null,
       subTab: null,
@@ -74,6 +76,7 @@ export function parseCurrentUrl(): ParsedUrlState {
 
   // 2. Parse Deep-link parameters
   const doctorId = searchParams.get('doctor') || searchParams.get('doctor_id') || searchParams.get('doc');
+  const hospitalId = searchParams.get('hospital') || searchParams.get('hospital_id') || searchParams.get('hosp');
   const authParam = searchParams.get('auth');
   let authMode: ParsedUrlState['authMode'] = null;
   if (authParam === 'login' || authParam === 'register-doctor' || authParam === 'register-patient') {
@@ -88,6 +91,7 @@ export function parseCurrentUrl(): ParsedUrlState {
   return {
     tab: detectedTab,
     doctorId,
+    hospitalId,
     authMode,
     lang,
     subTab,
@@ -201,6 +205,8 @@ export function syncUrlWithState(
   options?: {
     replace?: boolean;
     doctorId?: string | null;
+    hospitalId?: string | null;
+    searchQuery?: string | null;
     authMode?: string | null;
     lang?: Language;
   }
@@ -212,6 +218,12 @@ export function syncUrlWithState(
 
   if (options?.doctorId) {
     urlParams.set('doctor', options.doctorId);
+  }
+  if (options?.hospitalId) {
+    urlParams.set('hospital', options.hospitalId);
+  }
+  if (options?.searchQuery) {
+    urlParams.set('q', options.searchQuery);
   }
   if (options?.authMode) {
     urlParams.set('auth', options.authMode);

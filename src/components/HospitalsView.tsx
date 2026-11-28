@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Building2,
@@ -30,6 +30,8 @@ interface HospitalsViewProps {
   onOpenChat: (hospital: Hospital) => void;
   onNavigateToMap?: () => void;
   onHospitalAdded?: (hospital: Hospital) => void;
+  initialHospitalId?: string | null;
+  initialSearchQuery?: string | null;
 }
 
 export const HospitalsView: React.FC<HospitalsViewProps> = ({
@@ -37,14 +39,27 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
   language,
   onOpenChat,
   onNavigateToMap,
-  onHospitalAdded
+  onHospitalAdded,
+  initialHospitalId,
+  initialSearchQuery
 }) => {
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
+  const [focusedHospitalId, setFocusedHospitalId] = useState<string | null>(initialHospitalId || null);
   const [selectedDistrict, setSelectedDistrict] = useState('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [addSuccessMessage, setAddSuccessMessage] = useState<string | null>(null);
   const [addErrorMessage, setAddErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFocusedHospitalId(initialHospitalId || null);
+  }, [initialHospitalId]);
+
+  useEffect(() => {
+    if (initialSearchQuery !== undefined && initialSearchQuery !== null) {
+      setSearchQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery]);
 
   // Form state for adding new hospital
   const [formName, setFormName] = useState('');
@@ -69,6 +84,9 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
 
   const filteredHospitals = useMemo(() => {
     return hospitals.filter((h) => {
+      if (focusedHospitalId && h.id !== focusedHospitalId) {
+        return false;
+      }
       if (selectedDistrict !== 'all' && h.district !== selectedDistrict) {
         return false;
       }
@@ -81,7 +99,7 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
       }
       return true;
     });
-  }, [hospitals, selectedDistrict, searchQuery]);
+  }, [hospitals, focusedHospitalId, selectedDistrict, searchQuery]);
 
   const handleQuickCoord = (lat: string, lng: string, districtName: string, sampleAddress: string) => {
     setFormLat(lat);
@@ -249,6 +267,16 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
             <Plus className="w-4 h-4" />
             <span>{language === 'np' ? 'अस्पताल थप्नुहोस्' : '+ Add Hospital'}</span>
           </button>
+
+          {focusedHospitalId && (
+            <button
+              type="button"
+              onClick={() => setFocusedHospitalId(null)}
+              className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+            >
+              {language === 'np' ? 'सबै अस्पताल हेर्नुहोस्' : 'Show All Hospitals'}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto scrollbar-none">

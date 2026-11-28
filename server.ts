@@ -6,6 +6,18 @@ import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import { INITIAL_DOCTORS } from './src/data/mockData';
+import {
+  buildSitemapEntries,
+  buildSitemapInspectionPayload,
+  defaultSitemapConfig,
+  generateSitemapXml,
+  isDisallowedSitemapPath,
+  mergeRegistryDoctors,
+  mergeRegistryHospitals,
+  normalizeChangefreq,
+  normalizePriority
+} from './server/sitemapGenerator';
+import type { SitemapConfigState, SitemapCustomRoute } from './src/types';
 
 dotenv.config();
 
@@ -514,6 +526,7 @@ export interface DatabaseSchema {
   syncLogs: any[];
   securityAuditLogs: SecurityAuditLog[];
   failedLoginAttempts: Record<string, { count: number; lockedUntil: number }>;
+  sitemapConfig?: SitemapConfigState;
   lastUpdated: string;
 }
 
@@ -617,6 +630,14 @@ function loadDatabase(): DatabaseSchema {
         syncLogs: Array.isArray(parsed.syncLogs) ? parsed.syncLogs : [],
         securityAuditLogs: Array.isArray(parsed.securityAuditLogs) ? parsed.securityAuditLogs : [],
         failedLoginAttempts: parsed.failedLoginAttempts && typeof parsed.failedLoginAttempts === 'object' ? parsed.failedLoginAttempts : {},
+        sitemapConfig:
+          parsed.sitemapConfig && typeof parsed.sitemapConfig === 'object'
+            ? {
+                routeOverrides: parsed.sitemapConfig.routeOverrides || {},
+                customRoutes: Array.isArray(parsed.sitemapConfig.customRoutes) ? parsed.sitemapConfig.customRoutes : [],
+                lastSyncedAt: parsed.sitemapConfig.lastSyncedAt || null
+              }
+            : defaultSitemapConfig(),
         lastUpdated: parsed.lastUpdated || new Date().toISOString()
       };
     }
@@ -636,6 +657,7 @@ function loadDatabase(): DatabaseSchema {
     syncLogs: [],
     securityAuditLogs: [],
     failedLoginAttempts: {},
+    sitemapConfig: defaultSitemapConfig(),
     lastUpdated: new Date().toISOString()
   };
 }
@@ -2548,9 +2570,11 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
 }
 
 function getSeoDoctors(): any[] {
-  const dbDocs = Array.isArray(serverDb?.doctors) ? serverDb.doctors : [];
-  const seen = new Set(dbDocs.map((d: any) => d?.id).filter(Boolean));
-  return [...dbDocs, ...INITIAL_DOCTORS.filter((d) => !seen.has(d.id))];
+  return mergeRegistryDoctors(Array.isArray(serverDb?.doctors) ? serverDb.doctors : []);
+}
+
+function getSeoHospitals(): any[] {
+  return mergeRegistryHospitals(Array.isArray(serverDb?.hospitals) ? serverDb.hospitals : []);
 }
 
 function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
@@ -2675,7 +2699,7 @@ function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
       });
     }
   } else if (meta.canonicalPath === '/hospitals') {
-    const hosps = Array.isArray(serverDb?.hospitals) ? serverDb.hospitals.slice(0, 12) : [];
+    const hosps = getSeoHospitals().slice(0, 12);
     if (hosps.length > 0) {
       graph.push({
         '@type': 'ItemList',
@@ -2689,6 +2713,7 @@ function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
             '@type': 'Hospital',
             name: h.name,
             telephone: h.emergency || h.phone,
+            url: `${origin}/hospitals?hospital=${encodeURIComponent(h.id || '')}`,
             address: {
               '@type': 'PostalAddress',
               streetAddress: h.address,
@@ -2833,14 +2858,14 @@ function renderSeoHtml(templateHtml: string, req: express.Request): string {
         .join('')}</ul></section>`;
     }
   } else if (meta.canonicalPath === '/hospitals') {
-    const hosps = Array.isArray(serverDb?.hospitals) ? serverDb.hospitals.slice(0, 10) : [];
+    const hosps = getSeoHospitals().slice(0, 10);
     if (hosps.length > 0) {
       directorySnippet = `<section><h2>Accredited Hospitals &amp; Emergency Centers</h2><ul>${hosps
         .map(
           (h: any) =>
-            `<li>${escapeHtmlAttr(h.name)} – ${escapeHtmlAttr(h.district || 'Kathmandu')} (${escapeHtmlAttr(
-              h.emergency || h.phone || '102'
-            )})</li>`
+            `<li><a href="/hospitals?hospital=${encodeURIComponent(h.id || '')}">${escapeHtmlAttr(h.name)}</a> – ${escapeHtmlAttr(
+              h.district || 'Kathmandu'
+            )} (${escapeHtmlAttr(h.emergency || h.phone || '102')})</li>`
         )
         .join('')}</ul></section>`;
     }
@@ -2897,50 +2922,186 @@ Sitemap: ${origin}/sitemap.xml
   res.status(200).send(body);
 });
 
-// Dynamic XML Sitemap with live host, hreflang alternates, and doctor deep-links
+// Dynamic XML Sitemap with live host, hreflang alternates, primary routes, and dynamic doctor/hospital deep-links
 app.get('/sitemap.xml', (req, res) => {
   const origin = resolvePublicOrigin(req);
-  const lastmod = new Date().toISOString().slice(0, 10);
-
-  const staticRoutes = [
-    { path: '/', changefreq: 'daily', priority: '1.0', multilingual: true },
-    { path: '/xenon', changefreq: 'daily', priority: '0.95', multilingual: true },
-    { path: '/doctors', changefreq: 'daily', priority: '0.95', multilingual: true },
-    { path: '/nmc', changefreq: 'daily', priority: '0.95', multilingual: true },
-    { path: '/emergency', changefreq: 'weekly', priority: '0.90', multilingual: true },
-    { path: '/hospitals', changefreq: 'weekly', priority: '0.85', multilingual: true },
-    { path: '/altitude', changefreq: 'weekly', priority: '0.85', multilingual: true },
-    { path: '/location-medevac', changefreq: 'weekly', priority: '0.85', multilingual: true },
-    { path: '/book', changefreq: 'weekly', priority: '0.80', multilingual: false },
-    { path: '/records', changefreq: 'monthly', priority: '0.75', multilingual: false },
-    { path: '/lab', changefreq: 'monthly', priority: '0.75', multilingual: false }
-  ];
-
-  const doctorRoutes = getSeoDoctors()
-    .slice(0, 25)
-    .filter((d: any) => d && d.id)
-    .map((d: any) => ({
-      path: `/doctors?doctor=${encodeURIComponent(String(d.id))}`,
-      changefreq: 'weekly',
-      priority: '0.80',
-      multilingual: false
-    }));
-
-  const urlsXml = [...staticRoutes, ...doctorRoutes]
-    .map((entry) => {
-      const fullUrl = `${origin}${entry.path}`;
-      const hreflangXml = entry.multilingual
-        ? `\n    <xhtml:link rel="alternate" hreflang="en" href="${escapeXml(`${fullUrl}?lang=en`)}"/>\n    <xhtml:link rel="alternate" hreflang="ne" href="${escapeXml(`${fullUrl}?lang=np`)}"/>`
-        : '';
-      return `  <url>\n    <loc>${escapeXml(fullUrl)}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>${hreflangXml}\n  </url>`;
-    })
-    .join('\n');
-
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urlsXml}\n</urlset>\n`;
+  const entries = buildSitemapEntries({
+    origin,
+    dbDoctors: serverDb?.doctors || [],
+    dbHospitals: serverDb?.hospitals || [],
+    config: serverDb?.sitemapConfig || defaultSitemapConfig()
+  });
+  const xml = generateSitemapXml(entries);
 
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=1800');
   res.status(200).send(xml);
+});
+
+function ensureSitemapConfig(): SitemapConfigState {
+  if (!serverDb.sitemapConfig || typeof serverDb.sitemapConfig !== 'object') {
+    serverDb.sitemapConfig = defaultSitemapConfig();
+  }
+  if (!serverDb.sitemapConfig.routeOverrides || typeof serverDb.sitemapConfig.routeOverrides !== 'object') {
+    serverDb.sitemapConfig.routeOverrides = {};
+  }
+  if (!Array.isArray(serverDb.sitemapConfig.customRoutes)) {
+    serverDb.sitemapConfig.customRoutes = [];
+  }
+  return serverDb.sitemapConfig;
+}
+
+// Inspect live sitemap entries, validation checks, and generated XML
+app.get('/api/seo/sitemap', (req, res) => {
+  const origin = resolvePublicOrigin(req);
+  const config = ensureSitemapConfig();
+  const payload = buildSitemapInspectionPayload({
+    origin,
+    dbDoctors: serverDb?.doctors || [],
+    dbHospitals: serverDb?.hospitals || [],
+    config
+  });
+  res.json({ success: true, ...payload });
+});
+
+// Update per-route priority, changefreq, or enabled state
+app.post('/api/seo/sitemap/config', (req, res) => {
+  const { path: routePath, enabled, changefreq, priority } = req.body || {};
+  if (typeof routePath !== 'string' || !routePath.trim().startsWith('/') || isDisallowedSitemapPath(routePath)) {
+    return res.status(400).json({ success: false, error: 'Valid public sitemap path starting with / is required.' });
+  }
+
+  const cleanPath = routePath.trim();
+  const config = ensureSitemapConfig();
+  const existing = config.routeOverrides[cleanPath] || {};
+
+  const nextOverride = { ...existing };
+  if (typeof enabled === 'boolean') {
+    nextOverride.enabled = enabled;
+  }
+  if (changefreq !== undefined) {
+    nextOverride.changefreq = normalizeChangefreq(changefreq, existing.changefreq || 'weekly');
+  }
+  if (priority !== undefined) {
+    nextOverride.priority = normalizePriority(priority, existing.priority || '0.80');
+  }
+
+  config.routeOverrides[cleanPath] = nextOverride;
+  saveDatabase(serverDb);
+
+  const origin = resolvePublicOrigin(req);
+  const payload = buildSitemapInspectionPayload({
+    origin,
+    dbDoctors: serverDb?.doctors || [],
+    dbHospitals: serverDb?.hospitals || [],
+    config
+  });
+  res.json({ success: true, ...payload });
+});
+
+// Create or update a custom SEO route
+app.post('/api/seo/sitemap/custom', (req, res) => {
+  const { id, path: rawPath, label, changefreq, priority, multilingual, enabled } = req.body || {};
+  if (typeof rawPath !== 'string' || !rawPath.trim()) {
+    return res.status(400).json({ success: false, error: 'Route path is required.' });
+  }
+  const normalizedPath = rawPath.trim().startsWith('/') ? rawPath.trim() : `/${rawPath.trim()}`;
+  if (isDisallowedSitemapPath(normalizedPath)) {
+    return res.status(400).json({ success: false, error: 'Private paths (/developer, /api) cannot be added to sitemap.xml.' });
+  }
+
+  const config = ensureSitemapConfig();
+  const nowIso = new Date().toISOString();
+  const existingIdx = config.customRoutes.findIndex((r) => (id && r.id === id) || r.path === normalizedPath);
+
+  const nextRoute: SitemapCustomRoute = {
+    id: existingIdx >= 0 ? config.customRoutes[existingIdx].id : `custom_${Date.now()}`,
+    path: normalizedPath,
+    label: typeof label === 'string' && label.trim() ? label.trim() : normalizedPath,
+    changefreq: normalizeChangefreq(changefreq, 'weekly'),
+    priority: normalizePriority(priority, '0.80'),
+    multilingual: multilingual !== false,
+    enabled: enabled !== false,
+    updatedAt: nowIso
+  };
+
+  if (existingIdx >= 0) {
+    config.customRoutes[existingIdx] = nextRoute;
+  } else {
+    config.customRoutes.push(nextRoute);
+  }
+  saveDatabase(serverDb);
+
+  const origin = resolvePublicOrigin(req);
+  const payload = buildSitemapInspectionPayload({
+    origin,
+    dbDoctors: serverDb?.doctors || [],
+    dbHospitals: serverDb?.hospitals || [],
+    config
+  });
+  res.json({ success: true, route: nextRoute, ...payload });
+});
+
+// Delete a custom SEO route
+app.delete('/api/seo/sitemap/custom/:id', (req, res) => {
+  const routeId = req.params.id;
+  const config = ensureSitemapConfig();
+  const target = config.customRoutes.find((r) => r.id === routeId);
+  if (!target) {
+    return res.status(404).json({ success: false, error: 'Custom sitemap route not found.' });
+  }
+
+  config.customRoutes = config.customRoutes.filter((r) => r.id !== routeId);
+  if (target.path && config.routeOverrides[target.path]) {
+    delete config.routeOverrides[target.path];
+  }
+  saveDatabase(serverDb);
+
+  const origin = resolvePublicOrigin(req);
+  const payload = buildSitemapInspectionPayload({
+    origin,
+    dbDoctors: serverDb?.doctors || [],
+    dbHospitals: serverDb?.hospitals || [],
+    config
+  });
+  res.json({ success: true, ...payload });
+});
+
+// Persist a static sitemap.xml snapshot to public/sitemap.xml (and dist/sitemap.xml if present)
+app.post('/api/seo/sitemap/sync', (req, res) => {
+  const origin = resolvePublicOrigin(req);
+  const config = ensureSitemapConfig();
+  const entries = buildSitemapEntries({
+    origin,
+    dbDoctors: serverDb?.doctors || [],
+    dbHospitals: serverDb?.hospitals || [],
+    config
+  });
+  const xml = generateSitemapXml(entries);
+
+  const syncedFiles: string[] = [];
+  const publicSitemap = path.join(process.cwd(), 'public', 'sitemap.xml');
+  fs.mkdirSync(path.dirname(publicSitemap), { recursive: true });
+  fs.writeFileSync(publicSitemap, xml, 'utf-8');
+  syncedFiles.push('public/sitemap.xml');
+
+  const distDir = path.join(process.cwd(), 'dist');
+  if (fs.existsSync(distDir)) {
+    const distSitemap = path.join(distDir, 'sitemap.xml');
+    fs.writeFileSync(distSitemap, xml, 'utf-8');
+    syncedFiles.push('dist/sitemap.xml');
+  }
+
+  config.lastSyncedAt = new Date().toISOString();
+  saveDatabase(serverDb);
+
+  const payload = buildSitemapInspectionPayload({
+    origin,
+    dbDoctors: serverDb?.doctors || [],
+    dbHospitals: serverDb?.hospitals || [],
+    config
+  });
+  res.json({ success: true, syncedFiles, ...payload });
 });
 
 // Secure Global Error-Handling Middleware (Never leaks server internals or stack traces)

@@ -366,3 +366,71 @@ export interface ActivityLog {
   targetEmail?: string;
 }
 
+export type SitemapCategory = 'primary' | 'guide' | 'doctor' | 'hospital' | 'custom';
+
+export type SitemapChangeFreq = 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
+
+export interface SitemapRouteOverride {
+  enabled?: boolean;
+  changefreq?: SitemapChangeFreq;
+  priority?: string;
+}
+
+export interface SitemapCustomRoute {
+  id: string;
+  path: string;
+  label: string;
+  changefreq: SitemapChangeFreq;
+  priority: string;
+  multilingual: boolean;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface SitemapConfigState {
+  routeOverrides: Record<string, SitemapRouteOverride>;
+  customRoutes: SitemapCustomRoute[];
+  lastSyncedAt: string | null;
+}
+
+export interface SitemapRouteEntry {
+  id: string;
+  path: string;
+  fullUrl: string;
+  label: string;
+  category: SitemapCategory;
+  changefreq: SitemapChangeFreq;
+  priority: string;
+  lastmod: string;
+  multilingual: boolean;
+  enabled: boolean;
+  locked: boolean;
+  isCustom: boolean;
+}
+
+export interface SitemapInspectionPayload {
+  origin: string;
+  generatedAt: string;
+  lastSyncedAt: string | null;
+  stats: {
+    totalUrls: number;
+    enabledUrls: number;
+    primaryUrls: number;
+    guideUrls: number;
+    doctorUrls: number;
+    hospitalUrls: number;
+    customUrls: number;
+    multilingualUrls: number;
+    xmlBytes: number;
+  };
+  validation: {
+    xmlWellFormed: boolean;
+    withinUrlLimit: boolean;
+    primaryRoutesPresent: boolean;
+    privateRoutesExcluded: boolean;
+    multilingualReady: boolean;
+  };
+  entries: SitemapRouteEntry[];
+  xml: string;
+}
+

@@ -567,6 +567,8 @@ export default function App() {
     syncUrlWithState(currentTab, {
       replace: true,
       doctorId: initialUrl.doctorId,
+      hospitalId: initialUrl.hospitalId,
+      searchQuery: initialUrl.searchQuery,
       authMode: initialUrl.authMode,
       lang: language
     });
@@ -603,7 +605,7 @@ export default function App() {
   // Protected Navigation Interceptor: Automatically triggers AuthModal when accessing private account tabs
   const handleSelectTab = (tab: string) => {
     if (!currentUser) {
-      const guestAllowed = ['xenon', 'emergency', 'hospitals', 'offlineGuide', 'book', 'doctors'];
+      const guestAllowed = ['xenon', 'emergency', 'hospitals', 'offlineGuide', 'locationMedevac', 'book', 'doctors'];
       if (!guestAllowed.includes(tab)) {
         setAuthModalMode('login');
         setAuthModalOpen(true);
@@ -1066,6 +1068,8 @@ export default function App() {
                 language={language}
                 onBookDoctor={(doc) => handleOpenBookModal(doc)}
                 onOpenDoctorRegister={() => handleOpenAuth('doctor-login')}
+                initialDoctorId={initialUrl.doctorId}
+                initialSearchQuery={initialUrl.searchQuery}
               />
             )
           )}
@@ -1139,6 +1143,8 @@ export default function App() {
               language={language}
               onOpenChat={handleOpenChat}
               onNavigateToMap={handleNavigateToMap}
+              initialHospitalId={initialUrl.hospitalId}
+              initialSearchQuery={initialUrl.searchQuery}
               onHospitalAdded={(newHospital) => {
                 setHospitals((prev) => [newHospital, ...prev.filter((h) => h.id !== newHospital.id)]);
                 showToast(

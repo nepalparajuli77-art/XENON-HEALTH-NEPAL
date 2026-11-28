@@ -33,12 +33,14 @@ import {
   Download,
   UploadCloud,
   RotateCcw,
-  History
+  History,
+  Globe
 } from 'lucide-react';
 import { Doctor, User, Appointment, Prescription, Language, ActivityLog } from '../types';
 import { getActivityLogs, saveActivityLogs, addActivityLog } from '../data/activityService';
 import { Logo } from './Logo';
 import { BackupsConsoleTabView } from './BackupsConsoleTabView';
+import { SitemapConsoleTabView } from './SitemapConsoleTabView';
 
 interface DeveloperConsoleViewProps {
   doctors: Doctor[];
@@ -69,7 +71,7 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   onSwitchUserSession,
   onNavigate
 }) => {
-  const [activeTab, setActiveTab] = useState<'activity' | 'doctors' | 'patients' | 'appointments' | 'backups'>('activity');
+  const [activeTab, setActiveTab] = useState<'activity' | 'doctors' | 'patients' | 'appointments' | 'backups' | 'seo'>('activity');
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState('');
 
@@ -433,6 +435,18 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
           >
             <Database className="w-4 h-4" />
             <span>Auto-Backups & Recovery</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('seo')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap min-h-[40px] ${
+              activeTab === 'seo'
+                ? 'bg-teal-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Globe className="w-4 h-4" />
+            <span>SEO &amp; Sitemap</span>
           </button>
         </div>
 
@@ -965,6 +979,13 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
       {/* ========================================================================= */}
       {activeTab === 'backups' && (
         <BackupsConsoleTabView showToast={showToast} />
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 5: DYNAMIC SITEMAP & SEO INDEXATION MANAGER */}
+      {/* ========================================================================= */}
+      {activeTab === 'seo' && (
+        <SitemapConsoleTabView showToast={showToast} />
       )}
 
       {/* ========================================================================= */}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Stethoscope,
@@ -25,19 +25,34 @@ interface DoctorsViewProps {
   language: Language;
   onBookDoctor: (doctor: Doctor) => void;
   onOpenDoctorRegister?: () => void;
+  initialDoctorId?: string | null;
+  initialSearchQuery?: string | null;
 }
 
 export const DoctorsView: React.FC<DoctorsViewProps> = ({
   doctors,
   language,
   onBookDoctor,
-  onOpenDoctorRegister
+  onOpenDoctorRegister,
+  initialDoctorId,
+  initialSearchQuery
 }) => {
   const [viewMode, setViewMode] = useState<'directory' | 'nmc-portal'>('directory');
   const [selectedNmcRecord, setSelectedNmcRecord] = useState<NmcVerificationRecord | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
+  const [focusedDoctorId, setFocusedDoctorId] = useState<string | null>(initialDoctorId || null);
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('all');
   const [availableOnly, setAvailableOnly] = useState(false);
+
+  useEffect(() => {
+    setFocusedDoctorId(initialDoctorId || null);
+  }, [initialDoctorId]);
+
+  useEffect(() => {
+    if (initialSearchQuery !== undefined && initialSearchQuery !== null) {
+      setSearchQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery]);
 
   const specialties = useMemo(() => {
     const list = Array.from(new Set(doctors.map((d) => d.specialty)));
@@ -46,6 +61,9 @@ export const DoctorsView: React.FC<DoctorsViewProps> = ({
 
   const filteredDoctors = useMemo(() => {
     return doctors.filter((doc) => {
+      if (focusedDoctorId && doc.id !== focusedDoctorId) {
+        return false;
+      }
       if (selectedSpecialty !== 'all' && doc.specialty !== selectedSpecialty) {
         return false;
       }
@@ -61,7 +79,7 @@ export const DoctorsView: React.FC<DoctorsViewProps> = ({
       }
       return true;
     });
-  }, [doctors, selectedSpecialty, availableOnly, searchQuery]);
+  }, [doctors, focusedDoctorId, selectedSpecialty, availableOnly, searchQuery]);
 
   const handleVerifyDoctorClick = async (doc: Doctor) => {
     triggerHaptic('medium');
@@ -199,6 +217,15 @@ export const DoctorsView: React.FC<DoctorsViewProps> = ({
                 <span className="text-xs text-black dark:text-white font-medium">
                   Showing <b className="text-red-600 dark:text-red-400 font-bold">{filteredDoctors.length}</b> Specialists
                 </span>
+                {focusedDoctorId && (
+                  <button
+                    type="button"
+                    onClick={() => setFocusedDoctorId(null)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    {language === 'np' ? 'सबै डाक्टर हेर्नुहोस्' : 'Show All Doctors'}
+                  </button>
+                )}
               </div>
             </div>
 
