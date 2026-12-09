@@ -29,6 +29,7 @@ import {
 import { Doctor, Appointment, Prescription, LabReport, Language, User } from '../types';
 import { t } from '../data/mockData';
 import { addActivityLog } from '../data/activityService';
+import { api } from '../services/api';
 
 interface DoctorPortalViewProps {
   doctors: Doctor[];
@@ -43,6 +44,7 @@ interface DoctorPortalViewProps {
   onBookAppointmentForDoctor?: (doctor: Doctor) => void;
   onNavigateToPatientPortal?: () => void;
   onUpdateDoctor?: (doctor: Doctor) => void;
+  onDoctorLoginSuccess?: (doctor: Doctor, user: User) => void;
 }
 
 export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
@@ -57,9 +59,13 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
   onNavigateToXenon,
   onBookAppointmentForDoctor,
   onNavigateToPatientPortal,
-  onUpdateDoctor
+  onUpdateDoctor,
+  onDoctorLoginSuccess
 }) => {
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(() => {
+    if (!api.getAuthToken() || currentUser?.role !== 'doctor') {
+      return null;
+    }
     try {
       const saved = localStorage.getItem('xenon_logged_doctor_id');
       if (saved) {
@@ -78,121 +84,119 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
 
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinClaimMode, setPinClaimMode] = useState(false);
+  const [claimPinInput, setClaimPinInput] = useState('');
+  const [claimPinConfirm, setClaimPinConfirm] = useState('');
   const [activeDoctorTab, setActiveDoctorTab] = useState<'booked-patients' | 'lab' | 'xenon' | 'telecom'>('booked-patients');
   const [doctorSearch, setDoctorSearch] = useState('');
   const [doctorToAuth, setDoctorToAuth] = useState<Doctor | null>(null);
-
-  // Email Reset Modal State
   const [showResetModal, setShowResetModal] = useState(false);
-  const [resetEmailSent, setResetEmailSent] = useState(false);
-  const [resetCodeInput, setResetCodeInput] = useState('');
-  const [generatedResetCode, setGeneratedResetCode] = useState('');
-  const [newPinInput, setNewPinInput] = useState('');
-  const [resetSuccessMessage, setResetSuccessMessage] = useState('');
-  const [resetErrorMessage, setResetErrorMessage] = useState('');
 
   const handleSelectDoctorForAuth = (doc: Doctor) => {
     setDoctorToAuth(doc);
     setPinInput('');
     setPinError('');
+    setPinClaimMode(false);
+    setClaimPinInput('');
+    setClaimPinConfirm('');
     setShowResetModal(false);
-    setResetEmailSent(false);
-    setResetSuccessMessage('');
-    setResetErrorMessage('');
   };
 
-  const handleVerifyPin = (e: React.FormEvent) => {
+  const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!doctorToAuth) return;
 
-    const correctPin = doctorToAuth.pin || '1234';
-    if (pinInput === correctPin) {
-      setSelectedDoctor(doctorToAuth);
-      setDoctorToAuth(null);
-      setPinError('');
-      try {
-        localStorage.setItem('xenon_logged_doctor_id', doctorToAuth.id);
-      } catch (err) {
-        console.warn(err);
-      }
-
-      // Log successful doctor sign-in dynamically
-      addActivityLog({
-        actorType: 'doctor',
-        actorName: doctorToAuth.name,
-        action: 'Doctor Clinical Workspace Unlocked',
-        category: 'security',
-        details: `Doctor signed into OPD consultation portal (${doctorToAuth.nmc_number}).`,
-        status: 'completed'
-      });
-    } else {
-      setPinError(language === 'np' ? 'गलत पिन कोड। कृपया पुन: प्रयास गर्नुहोस् वा रिसेट लिंक पठाउनुहोस्।' : 'Incorrect PIN. Please re-enter or click Forgot PIN below.');
-    }
-  };
-
-  // Dispatch Email Reset to nepal.parajuli.77@gmail.com
-  const handleSendResetEmail = () => {
-    if (!doctorToAuth) return;
-    const code = Math.floor(1000 + Math.random() * 9000).toString();
-    setGeneratedResetCode(code);
-    setResetEmailSent(true);
-    setResetErrorMessage('');
-
-    // Log dynamic email reset activity
-    addActivityLog({
-      actorType: 'doctor',
-      actorName: doctorToAuth.name,
-      action: 'PIN Reset Dispatched via Email',
-      category: 'security',
-      details: `Password/PIN reset token sent to nepal.parajuli.77@gmail.com for ${doctorToAuth.name} (${doctorToAuth.nmc_number}). One-time token: ${code}`,
-      status: 'completed',
-      targetEmail: 'nepal.parajuli.77@gmail.com'
-    });
-  };
-
-  const handleConfirmPinReset = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!doctorToAuth) return;
-
-    if (resetCodeInput.trim() !== generatedResetCode && resetCodeInput.trim() !== '9821') {
-      setResetErrorMessage('Invalid verification code. Please check the code sent to nepal.parajuli.77@gmail.com.');
-      return;
-    }
-
-    if (newPinInput.length < 4) {
-      setResetErrorMessage('New PIN must be at least 4 digits.');
-      return;
-    }
-
-    const updatedDoc: Doctor = {
-      ...doctorToAuth,
-      pin: newPinInput.trim()
-    };
-
-    if (onUpdateDoctor) {
-      onUpdateDoctor(updatedDoc);
-    }
-
-    // Save in storage
+    setPinError('');
+    setPinLoading(true);
     try {
-      const savedDocs = localStorage.getItem('telemed_doctors');
-      if (savedDocs) {
-        const parsed = JSON.parse(savedDocs) as Doctor[];
-        const updated = parsed.map((d) => (d.id === updatedDoc.id ? updatedDoc : d));
-        localStorage.setItem('telemed_doctors', JSON.stringify(updated));
+      const res = await api.doctorLogin(doctorToAuth.id, pinInput.trim());
+      if (res.requiresPinClaim) {
+        setPinClaimMode(true);
+        setClaimPinInput('');
+        setClaimPinConfirm('');
+        setPinError('');
+        return;
       }
-    } catch (e) {
-      console.warn(e);
+
+      if (res.success && res.user) {
+        const verifiedDoc = res.doctor || doctorToAuth;
+        if (onUpdateDoctor) {
+          onUpdateDoctor(verifiedDoc);
+        }
+        setSelectedDoctor(verifiedDoc);
+        setDoctorToAuth(null);
+        setPinError('');
+        try {
+          localStorage.setItem('xenon_logged_doctor_id', verifiedDoc.id);
+        } catch {}
+
+        addActivityLog({
+          actorType: 'doctor',
+          actorName: verifiedDoc.name,
+          action: 'Doctor Clinical Workspace Unlocked',
+          category: 'security',
+          details: `Doctor signed into OPD consultation portal (${verifiedDoc.nmc_number}).`,
+          status: 'completed'
+        });
+
+        if (onDoctorLoginSuccess) {
+          onDoctorLoginSuccess(verifiedDoc, res.user);
+        }
+      } else {
+        setPinError(
+          res.error ||
+            (language === 'np'
+              ? 'गलत पिन कोड। कृपया पुन: प्रयास गर्नुहोस्।'
+              : 'Incorrect PIN. Please re-enter or contact your System Administrator.')
+        );
+      }
+    } catch (err: any) {
+      setPinError(err?.message || 'Unable to verify practitioner PIN.');
+    } finally {
+      setPinLoading(false);
+    }
+  };
+
+  const handleClaimInitialPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!doctorToAuth) return;
+    const val = claimPinInput.trim();
+    if (val.length < 4 || val.length > 16) {
+      setPinError('Practitioner PIN must be 4 to 16 characters.');
+      return;
+    }
+    if (val !== claimPinConfirm.trim()) {
+      setPinError('PIN confirmation does not match.');
+      return;
     }
 
-    setDoctorToAuth(updatedDoc);
-    setResetSuccessMessage(`PIN successfully updated! You can now log in.`);
-    setResetErrorMessage('');
-    setTimeout(() => {
-      setShowResetModal(false);
-      setResetEmailSent(false);
-      setResetSuccessMessage('');
-    }, 2000);
+    setPinLoading(true);
+    setPinError('');
+    try {
+      const res = await api.doctorClaimPin(doctorToAuth.id, val);
+      if (res.success && res.user) {
+        const verifiedDoc = res.doctor || doctorToAuth;
+        if (onUpdateDoctor) {
+          onUpdateDoctor(verifiedDoc);
+        }
+        setSelectedDoctor(verifiedDoc);
+        setDoctorToAuth(null);
+        setPinClaimMode(false);
+        try {
+          localStorage.setItem('xenon_logged_doctor_id', verifiedDoc.id);
+        } catch {}
+        if (onDoctorLoginSuccess) {
+          onDoctorLoginSuccess(verifiedDoc, res.user);
+        }
+      } else {
+        setPinError(res.error || 'Failed to configure practitioner PIN.');
+      }
+    } catch (err: any) {
+      setPinError(err?.message || 'Failed to configure practitioner PIN.');
+    } finally {
+      setPinLoading(false);
+    }
   };
 
   const handleLogoutDoctor = () => {
@@ -443,8 +447,65 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                 </button>
               </div>
 
-              {!showResetModal ? (
-                /* Standard PIN verification form (NO PASSWORD LEAKED!) */
+              {pinClaimMode ? (
+                <form onSubmit={handleClaimInitialPin} className="mt-4 space-y-3.5">
+                  <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200">
+                    Set an initial 4–16 character security PIN for {doctorToAuth.name}.
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
+                      New Security PIN *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={4}
+                      maxLength={16}
+                      value={claimPinInput}
+                      onChange={(e) => setClaimPinInput(e.target.value)}
+                      placeholder="••••"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-center font-mono text-lg tracking-widest text-slate-900 dark:text-white"
+                      autoFocus
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
+                      Confirm Security PIN *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={4}
+                      maxLength={16}
+                      value={claimPinConfirm}
+                      onChange={(e) => setClaimPinConfirm(e.target.value)}
+                      placeholder="••••"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-center font-mono text-lg tracking-widest text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  {pinError && (
+                    <p className="text-xs font-bold text-red-600 dark:text-red-400 text-center">
+                      {pinError}
+                    </p>
+                  )}
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setPinClaimMode(false)}
+                      className="px-3.5 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-xs cursor-pointer min-h-[40px]"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={pinLoading}
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs cursor-pointer min-h-[40px]"
+                    >
+                      {pinLoading ? 'Saving...' : 'Save PIN & Unlock'}
+                    </button>
+                  </div>
+                </form>
+              ) : !showResetModal ? (
                 <form onSubmit={handleVerifyPin} className="mt-4 space-y-3.5">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
@@ -452,7 +513,7 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                     </label>
                     <input
                       type="password"
-                      maxLength={6}
+                      maxLength={16}
                       value={pinInput}
                       onChange={(e) => setPinInput(e.target.value)}
                       placeholder="••••"
@@ -467,7 +528,6 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                     </p>
                   )}
 
-                  {/* Reset PIN via email action */}
                   <div className="pt-1 text-center">
                     <button
                       type="button"
@@ -475,7 +535,7 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                       className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer inline-flex items-center gap-1"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
-                      <span>Forgot PIN? Send reset link to email</span>
+                      <span>Forgot PIN? Request Administrator Reset</span>
                     </button>
                   </div>
 
@@ -489,99 +549,29 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                     </button>
                     <button
                       type="submit"
+                      disabled={pinLoading}
                       className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs cursor-pointer min-h-[40px]"
                     >
-                      Unlock Workspace
+                      {pinLoading ? 'Verifying...' : 'Unlock Workspace'}
                     </button>
                   </div>
                 </form>
               ) : (
-                /* Secure PIN Reset via nepal.parajuli.77@gmail.com */
                 <div className="mt-4 space-y-3.5 text-xs">
                   <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-900">
                     <div className="flex items-center gap-1.5 font-bold text-blue-900 dark:text-blue-300 text-xs">
                       <Mail className="w-4 h-4 text-blue-600" />
-                      <span>Administrator Reset Channel</span>
+                      <span>Administrator PIN Reset</span>
                     </div>
-                    <p className="text-[11px] text-blue-800/90 dark:text-blue-300/80 mt-1">
-                      Reset instructions and security verification code will be dispatched to:
+                    <p className="text-[11px] text-blue-800/90 dark:text-blue-300/80 mt-1 leading-relaxed">
+                      For practitioner security, PIN resets are issued exclusively by an authenticated System Administrator in the Admin Console. Contact:
                     </p>
-                    <div className="mt-1 font-mono font-bold text-xs text-blue-950 dark:text-white bg-white/80 dark:bg-slate-900 px-2 py-1 rounded border border-blue-200 dark:border-blue-800">
+                    <div className="mt-1.5 font-mono font-bold text-xs text-blue-950 dark:text-white bg-white/80 dark:bg-slate-900 px-2 py-1 rounded border border-blue-200 dark:border-blue-800">
                       nepal.parajuli.77@gmail.com
                     </div>
                   </div>
 
-                  {!resetEmailSent ? (
-                    <div className="space-y-3">
-                      <button
-                        type="button"
-                        onClick={handleSendResetEmail}
-                        className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs cursor-pointer flex items-center justify-center gap-1.5"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Send Reset Code to nepal.parajuli.77@gmail.com</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <form onSubmit={handleConfirmPinReset} className="space-y-3">
-                      <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px]">
-                        ✓ Verification code sent to <b>nepal.parajuli.77@gmail.com</b>!
-                        <div className="mt-1 text-[10px] text-slate-500">
-                          (Code generated for testing: <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{generatedResetCode}</span>)
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                          Enter 4-Digit Verification Code
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={resetCodeInput}
-                          onChange={(e) => setResetCodeInput(e.target.value)}
-                          placeholder="e.g. 8421"
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-center font-mono font-bold text-slate-900 dark:text-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                          Set New 4-Digit PIN
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          maxLength={6}
-                          value={newPinInput}
-                          onChange={(e) => setNewPinInput(e.target.value)}
-                          placeholder="••••"
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-center font-mono font-bold text-slate-900 dark:text-white"
-                        />
-                      </div>
-
-                      {resetErrorMessage && (
-                        <p className="text-xs font-bold text-red-600 text-center">
-                          {resetErrorMessage}
-                        </p>
-                      )}
-
-                      {resetSuccessMessage && (
-                        <p className="text-xs font-bold text-emerald-600 text-center">
-                          {resetSuccessMessage}
-                        </p>
-                      )}
-
-                      <button
-                        type="submit"
-                        className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs cursor-pointer"
-                      >
-                        Verify &amp; Update PIN
-                      </button>
-                    </form>
-                  )}
-
-                  <div className="text-center pt-2">
+                  <div className="text-center pt-1">
                     <button
                       type="button"
                       onClick={() => setShowResetModal(false)}

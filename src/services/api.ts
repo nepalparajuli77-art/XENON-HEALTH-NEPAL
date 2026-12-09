@@ -1,8 +1,17 @@
-import { User, Doctor, VitalLogPoint, Hospital, Appointment } from '../types';
+import {
+  User,
+  Doctor,
+  VitalLogPoint,
+  Hospital,
+  Appointment,
+  ChatMessage,
+  SitemapChangeFreq,
+  SitemapInspectionPayload
+} from '../types';
 
 /**
  * Enterprise Client-Side API & Database Connector for Xenon Health.
- * Communicates with the server-side ACID JSON database with offline fallback.
+ * Communicates with the server-side ACID JSON database using strictly in-memory Bearer sessions.
  */
 
 export interface SecurityAuditLog {
@@ -21,6 +30,7 @@ export interface DatabaseStatus {
   persistence: string;
   security: {
     password_encryption: string;
+    session_tokens?: string;
     record_integrity: string;
     brute_force_shield: string;
     audit_logging: string;
@@ -36,136 +46,145 @@ export interface DatabaseStatus {
   lastUpdated: string;
 }
 
+export interface AuthResponse {
+  success: boolean;
+  user?: User;
+  doctor?: Doctor;
+  token?: string;
+  expiresAt?: number;
+  error?: string;
+  locked?: boolean;
+  remainingSec?: number;
+  attemptsLeft?: number;
+  requiresAdminClaim?: boolean;
+  requiresAccountClaim?: boolean;
+  requiresPinClaim?: boolean;
+  username?: string;
+}
+
+function stripSensitiveUserFields<T extends Record<string, any>>(obj: T): T {
+  if (!obj || typeof obj !== 'object') return obj;
+  const copy: Record<string, any> = { ...obj };
+  delete copy.password;
+  delete copy.password_hash;
+  delete copy.password_salt;
+  delete copy.pin;
+  delete copy.pin_hash;
+  delete copy.pin_salt;
+  delete copy.sync_key;
+  delete copy.currentPassword;
+  return copy as T;
+}
+
 class ApiService {
   private baseUrl = '/api';
+  // Session Bearer token is held exclusively in JS runtime memory (never localStorage/sessionStorage)
+  private authToken: string | null = null;
+  private authExpiresAt: number | null = null;
+
+  setAuthToken(token: string | null, expiresAt?: number | null): void {
+    this.authToken = token && token.trim() ? token.trim() : null;
+    this.authExpiresAt = expiresAt ?? null;
+  }
+
+  getAuthToken(): string | null {
+    if (this.authExpiresAt && Date.now() > this.authExpiresAt) {
+      this.authToken = null;
+      this.authExpiresAt = null;
+      return null;
+    }
+    return this.authToken;
+  }
+
+  clearAuthToken(): void {
+    this.authToken = null;
+    this.authExpiresAt = null;
+  }
+
+  getAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
+    const headers: Record<string, string> = { ...(extraHeaders || {}) };
+    const token = this.getAuthToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
+  private async authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    const existingHeaders = (init.headers as Record<string, string>) || {};
+    const headers = this.getAuthHeaders(existingHeaders);
+    const res = await fetch(input, { ...init, headers });
+    if (res.status === 401 && this.authToken) {
+      // Token rejected or expired server-side
+      this.clearAuthToken();
+      try {
+        localStorage.removeItem('telemed_current_user');
+        localStorage.removeItem('xenon_logged_doctor_id');
+      } catch {}
+    }
+    return res;
+  }
 
   // --------------------------------------------------------------------------
   // USER & AUTHENTICATION SERVICES
   // --------------------------------------------------------------------------
 
-  async getUsers(): Promise<User[]> {
+  async getAdminStatus(): Promise<{ configured: boolean; claimed: boolean; envConfigured: boolean }> {
     try {
-      const res = await fetch(`${this.baseUrl}/auth/users`);
+      const res = await fetch(`${this.baseUrl}/auth/admin-status`);
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.users)) {
-          // Cache in local storage for instant offline hydration
-          try {
-            localStorage.setItem('xenon_users', JSON.stringify(data.users));
-            localStorage.setItem('telemed_users', JSON.stringify(data.users));
-          } catch {}
-          return data.users;
-        }
+        return {
+          configured: Boolean(data.configured),
+          claimed: Boolean(data.claimed),
+          envConfigured: Boolean(data.envConfigured)
+        };
       }
-    } catch (err) {
-      console.warn('API error fetching users, using local cache:', err);
-    }
-
-    try {
-      const cached = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
-      if (cached) return JSON.parse(cached);
     } catch {}
-
-    return [];
+    return { configured: true, claimed: true, envConfigured: false };
   }
 
-  async getUser(id: string): Promise<User | null> {
+  async claimAdmin(password: string): Promise<AuthResponse> {
     try {
-      const res = await fetch(`${this.baseUrl}/users/${encodeURIComponent(id)}`);
-      if (res.ok) {
-        const data = await res.json();
-        return data.user || null;
-      }
-    } catch (err) {
-      console.warn(`API error fetching user ${id}:`, err);
-    }
-    return null;
-  }
-
-  async updateUser(id: string, updates: Partial<User>): Promise<{ success: boolean; user?: User; error?: string }> {
-    try {
-      const res = await fetch(`${this.baseUrl}/users/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates)
-      });
-      const data = await res.json();
-      if (res.ok && data.success && data.user) {
-        // Sync local caches
-        this.syncUserToLocalCaches(data.user);
-        return { success: true, user: data.user };
-      }
-      return { success: false, error: data.error || 'Failed to update user profile in database' };
-    } catch (err: any) {
-      console.warn('Network error updating user, updating local state:', err);
-      // Fallback local update
-      try {
-        const cached = localStorage.getItem('telemed_current_user');
-        if (cached) {
-          const current = JSON.parse(cached);
-          const updated = { ...current, ...updates, updated_at: new Date().toISOString() };
-          this.syncUserToLocalCaches(updated);
-          return { success: true, user: updated };
-        }
-      } catch {}
-      return { success: false, error: err?.message || 'Database unreachable' };
-    }
-  }
-
-  async registerPatient(user: Partial<User>): Promise<{ success: boolean; user?: User; error?: string }> {
-    try {
-      const res = await fetch(`${this.baseUrl}/auth/register-patient`, {
+      const res = await fetch(`${this.baseUrl}/auth/claim-admin`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user })
+        body: JSON.stringify({ password })
       });
       const data = await res.json();
-      if (res.ok && data.success && data.user) {
-        this.syncUserToLocalCaches(data.user);
-        return { success: true, user: data.user };
+      if (res.ok && data.success && data.user && data.token) {
+        this.setAuthToken(data.token, data.expiresAt);
+        const safeUser = stripSensitiveUserFields(data.user);
+        this.syncUserToLocalCaches(safeUser);
+        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
       }
-      return { success: false, error: data.error || 'Registration failed' };
+      return { success: false, error: data.error || 'Failed to configure administrator password.' };
     } catch (err: any) {
-      console.warn('Network error registering patient, using local fallback:', err);
-      const fallbackUser: User = {
-        id: user.id || `usr_${Date.now()}`,
-        username: user.username || `pat_${Date.now()}`,
-        role: 'patient',
-        full_name: user.full_name || 'Patient',
-        email: user.email || '',
-        phone: user.phone || '',
-        blood_group: user.blood_group,
-        age: user.age,
-        gender: user.gender,
-        district: user.district,
-        address: user.address,
-        allergies: user.allergies,
-        emergency_contact: user.emergency_contact
-      };
-      this.syncUserToLocalCaches(fallbackUser);
-      return { success: true, user: fallbackUser };
+      return { success: false, error: err?.message || 'Authentication service unreachable' };
     }
   }
 
-  async registerDoctor(doctor: Doctor, user?: Partial<User>): Promise<{ success: boolean; user?: User; doctor?: Doctor; error?: string }> {
+  async claimAccount(identifier: string, newPassword: string): Promise<AuthResponse> {
     try {
-      const res = await fetch(`${this.baseUrl}/auth/register-doctor`, {
+      const res = await fetch(`${this.baseUrl}/auth/claim-account`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ doctor, user })
+        body: JSON.stringify({ identifier, newPassword })
       });
       const data = await res.json();
-      if (res.ok && data.success && data.user) {
-        this.syncUserToLocalCaches(data.user);
-        return { success: true, user: data.user, doctor: data.doctor || doctor };
+      if (res.ok && data.success && data.user && data.token) {
+        this.setAuthToken(data.token, data.expiresAt);
+        const safeUser = stripSensitiveUserFields(data.user);
+        this.syncUserToLocalCaches(safeUser);
+        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
       }
-      return { success: false, error: data.error || 'Doctor registration failed' };
+      return { success: false, error: data.error || 'Failed to configure account password.' };
     } catch (err: any) {
-      return { success: false, error: err?.message || 'Network error during doctor registration' };
+      return { success: false, error: err?.message || 'Authentication service unreachable' };
     }
   }
 
-  async login(identifier: string, password: string): Promise<{ success: boolean; user?: User; error?: string; locked?: boolean; remainingSec?: number }> {
+  async login(identifier: string, password: string): Promise<AuthResponse> {
     try {
       const res = await fetch(`${this.baseUrl}/auth/login`, {
         method: 'POST',
@@ -174,35 +193,295 @@ class ApiService {
       });
       const data = await res.json();
       if (res.ok && data.success && data.user) {
-        this.syncUserToLocalCaches(data.user);
-        return { success: true, user: data.user };
+        if (data.token) {
+          this.setAuthToken(data.token, data.expiresAt);
+        }
+        const safeUser = stripSensitiveUserFields(data.user);
+        this.syncUserToLocalCaches(safeUser);
+        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
       }
       return {
         success: false,
         error: data.error || 'Invalid credentials',
-        locked: Boolean(data.locked),
-        remainingSec: data.retryAfterSec
+        locked: Boolean(data.locked || data.retryAfterSec),
+        remainingSec: data.retryAfterSec,
+        attemptsLeft: data.attemptsLeft,
+        requiresAdminClaim: Boolean(data.requiresAdminClaim),
+        requiresAccountClaim: Boolean(data.requiresAccountClaim),
+        username: data.username
       };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Authentication service unreachable' };
     }
   }
 
-  async resetPassword(identifier: string, newPassword: string): Promise<{ success: boolean; user?: User; error?: string }> {
+  async doctorLogin(doctorId: string, pin: string): Promise<AuthResponse> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/doctor-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctorId, pin })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.user) {
+        if (data.token) {
+          this.setAuthToken(data.token, data.expiresAt);
+        }
+        const safeUser = stripSensitiveUserFields(data.user);
+        const safeDoc = data.doctor ? stripSensitiveUserFields(data.doctor) : undefined;
+        this.syncUserToLocalCaches(safeUser);
+        return {
+          success: true,
+          user: safeUser,
+          doctor: safeDoc,
+          token: data.token,
+          expiresAt: data.expiresAt
+        };
+      }
+      return {
+        success: false,
+        error: data.error || 'Invalid practitioner PIN.',
+        locked: Boolean(data.locked || data.retryAfterSec),
+        remainingSec: data.retryAfterSec,
+        attemptsLeft: data.attemptsLeft,
+        requiresPinClaim: Boolean(data.requiresPinClaim)
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Doctor authentication service unreachable' };
+    }
+  }
+
+  async doctorClaimPin(doctorId: string, newPin: string): Promise<AuthResponse> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/doctor-claim-pin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctorId, newPin })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.user) {
+        if (data.token) {
+          this.setAuthToken(data.token, data.expiresAt);
+        }
+        const safeUser = stripSensitiveUserFields(data.user);
+        const safeDoc = data.doctor ? stripSensitiveUserFields(data.doctor) : undefined;
+        this.syncUserToLocalCaches(safeUser);
+        return {
+          success: true,
+          user: safeUser,
+          doctor: safeDoc,
+          token: data.token,
+          expiresAt: data.expiresAt
+        };
+      }
+      return { success: false, error: data.error || 'Failed to configure doctor PIN.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Doctor PIN setup service unreachable' };
+    }
+  }
+
+  async doctorResetPin(doctorId: string, newPin: string): Promise<{ success: boolean; doctor?: Doctor; error?: string }> {
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/auth/doctor-reset-pin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctorId, newPin })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, doctor: data.doctor ? stripSensitiveUserFields(data.doctor) : undefined };
+      }
+      return { success: false, error: data.error || 'Failed to update doctor PIN.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error resetting doctor PIN' };
+    }
+  }
+
+  async logout(): Promise<void> {
+    const token = this.getAuthToken();
+    this.clearAuthToken();
+    if (!token) return;
+    try {
+      await fetch(`${this.baseUrl}/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch {}
+  }
+
+  async requestPasswordReset(
+    identifier: string,
+    googleAccessToken: string
+  ): Promise<{ success: boolean; sentTo?: string; message?: string; error?: string }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/request-reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, googleAccessToken })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, sentTo: data.sentTo, message: data.message };
+      }
+      return { success: false, error: data.error || 'Unable to send verification code.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to contact password recovery service' };
+    }
+  }
+
+  async resetPasswordWithOtp(identifier: string, otp: string, newPassword: string): Promise<AuthResponse> {
     try {
       const res = await fetch(`${this.baseUrl}/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, newPassword })
+        body: JSON.stringify({ identifier, otp, newPassword })
       });
       const data = await res.json();
       if (res.ok && data.success && data.user) {
-        this.syncUserToLocalCaches(data.user);
-        return { success: true, user: data.user };
+        if (data.token) {
+          this.setAuthToken(data.token, data.expiresAt);
+        }
+        const safeUser = stripSensitiveUserFields(data.user);
+        this.syncUserToLocalCaches(safeUser);
+        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
       }
       return { success: false, error: data.error || 'Failed to reset password' };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Failed to connect to password reset service' };
+    }
+  }
+
+  async sendSecurityEmail(params: {
+    toEmail: string;
+    fullName?: string;
+    actionType?: 'login' | 'register';
+    googleAccessToken?: string | null;
+  }): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Authentication required' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/auth/send-security-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        return { success: true, messageId: data.messageId };
+      }
+      return { success: false, error: data.error || 'Failed to dispatch security notification' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  async getUsers(): Promise<User[]> {
+    if (!this.getAuthToken()) {
+      return [];
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/auth/users`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.users)) {
+          const safeUsers = data.users.map(stripSensitiveUserFields);
+          try {
+            localStorage.setItem('xenon_users', JSON.stringify(safeUsers));
+            localStorage.setItem('telemed_users', JSON.stringify(safeUsers));
+          } catch {}
+          return safeUsers;
+        }
+      }
+    } catch (err) {
+      console.warn('API error fetching users:', err);
+    }
+    return [];
+  }
+
+  async getUser(id: string): Promise<User | null> {
+    if (!this.getAuthToken()) return null;
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/users/${encodeURIComponent(id)}`);
+      if (res.ok) {
+        const data = await res.json();
+        return data.user ? stripSensitiveUserFields(data.user) : null;
+      }
+    } catch (err) {
+      console.warn(`API error fetching user ${id}:`, err);
+    }
+    return null;
+  }
+
+  async updateUser(
+    id: string,
+    updates: Partial<User> & { currentPassword?: string }
+  ): Promise<{ success: boolean; user?: User; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Sign in required to update your profile.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/users/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.user) {
+        const safeUser = stripSensitiveUserFields(data.user);
+        this.syncUserToLocalCaches(safeUser);
+        return { success: true, user: safeUser };
+      }
+      return { success: false, error: data.error || 'Failed to update user profile in database' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Database unreachable' };
+    }
+  }
+
+  async registerPatient(user: Partial<User>): Promise<AuthResponse> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/register-patient`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.user) {
+        if (data.token) {
+          this.setAuthToken(data.token, data.expiresAt);
+        }
+        const safeUser = stripSensitiveUserFields(data.user);
+        this.syncUserToLocalCaches(safeUser);
+        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
+      }
+      return { success: false, error: data.error || 'Registration failed' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error registering patient' };
+    }
+  }
+
+  async registerDoctor(
+    doctor: Doctor & { pin?: string },
+    user?: Partial<User>
+  ): Promise<{ success: boolean; user?: User; doctor?: Doctor; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Administrator authentication required.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/auth/register-doctor`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctor, user })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.user) {
+        const safeUser = stripSensitiveUserFields(data.user);
+        const safeDoc = data.doctor ? stripSensitiveUserFields(data.doctor) : stripSensitiveUserFields(doctor);
+        return { success: true, user: safeUser, doctor: safeDoc };
+      }
+      return { success: false, error: data.error || 'Doctor registration failed' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error during doctor registration' };
     }
   }
 
@@ -211,19 +490,21 @@ class ApiService {
   // --------------------------------------------------------------------------
 
   async getVitals(userId: string): Promise<VitalLogPoint[]> {
-    try {
-      const res = await fetch(`${this.baseUrl}/vitals/${encodeURIComponent(userId)}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.vitals)) {
-          try {
-            localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(data.vitals));
-          } catch {}
-          return data.vitals;
+    if (this.getAuthToken()) {
+      try {
+        const res = await this.authFetch(`${this.baseUrl}/vitals/${encodeURIComponent(userId)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.vitals)) {
+            try {
+              localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(data.vitals));
+            } catch {}
+            return data.vitals;
+          }
         }
+      } catch (err) {
+        console.warn('API error fetching vitals, using local cache:', err);
       }
-    } catch (err) {
-      console.warn('API error fetching vitals, using local cache:', err);
     }
 
     try {
@@ -235,8 +516,20 @@ class ApiService {
   }
 
   async saveVitals(userId: string, vitals: VitalLogPoint | VitalLogPoint[]): Promise<{ success: boolean; vitals?: VitalLogPoint[]; error?: string }> {
+    if (!this.getAuthToken()) {
+      try {
+        const currentList = await this.getVitals(userId);
+        const updated = Array.isArray(vitals) ? vitals : [vitals, ...currentList.filter(p => p.id !== vitals.id)];
+        localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updated));
+        window.dispatchEvent(new Event('xenon-vitals-updated'));
+        return { success: true, vitals: updated };
+      } catch (localErr: any) {
+        return { success: false, error: localErr?.message || 'Unable to store local vitals' };
+      }
+    }
+
     try {
-      const res = await fetch(`${this.baseUrl}/vitals/${encodeURIComponent(userId)}`, {
+      const res = await this.authFetch(`${this.baseUrl}/vitals/${encodeURIComponent(userId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(vitals)
@@ -251,23 +544,14 @@ class ApiService {
       }
       return { success: false, error: data.error || 'Failed to save vitals in database' };
     } catch (err: any) {
-      console.warn('Network error saving vitals to database, saving locally:', err);
-      // Save locally
-      try {
-        const currentList = await this.getVitals(userId);
-        const updated = Array.isArray(vitals) ? vitals : [vitals, ...currentList.filter(p => p.id !== vitals.id)];
-        localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updated));
-        window.dispatchEvent(new Event('xenon-vitals-updated'));
-        return { success: true, vitals: updated };
-      } catch (localErr: any) {
-        return { success: false, error: localErr?.message };
-      }
+      return { success: false, error: err?.message || 'Network error saving vitals' };
     }
   }
 
   async deleteVital(userId: string, logId: string): Promise<boolean> {
+    if (!this.getAuthToken()) return false;
     try {
-      const res = await fetch(`${this.baseUrl}/vitals/${encodeURIComponent(userId)}/${encodeURIComponent(logId)}`, {
+      const res = await this.authFetch(`${this.baseUrl}/vitals/${encodeURIComponent(userId)}/${encodeURIComponent(logId)}`, {
         method: 'DELETE'
       });
       if (res.ok) {
@@ -288,8 +572,58 @@ class ApiService {
     return false;
   }
 
+  async getSyncKey(userId: string): Promise<{ success: boolean; syncKey?: string; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Authentication required' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/vitals/sync-key/${encodeURIComponent(userId)}`);
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, syncKey: data.syncKey };
+      }
+      return { success: false, error: data.error || 'Unable to fetch sync key' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  async rotateSyncKey(userId: string): Promise<{ success: boolean; syncKey?: string; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Authentication required' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/vitals/sync-key/${encodeURIComponent(userId)}/rotate`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, syncKey: data.syncKey };
+      }
+      return { success: false, error: data.error || 'Unable to rotate sync key' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  async getHealthSync(userId: string): Promise<{ success: boolean; readings: VitalLogPoint[]; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, readings: [], error: 'Authentication required to fetch mobile health sync telemetry.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/vitals/health-sync/${encodeURIComponent(userId)}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return { success: false, readings: [], error: err.error || 'Unable to reach mobile health sync service.' };
+      }
+      const data = await res.json();
+      return {
+        success: true,
+        readings: Array.isArray(data.readings) ? data.readings : []
+      };
+    } catch (err: any) {
+      return { success: false, readings: [], error: err?.message || 'Network error' };
+    }
+  }
+
   // --------------------------------------------------------------------------
-  // HOSPITALS DATABASE SERVICES (Direct User Input Persistence)
+  // HOSPITALS DATABASE SERVICES
   // --------------------------------------------------------------------------
 
   async getHospitals(): Promise<Hospital[]> {
@@ -317,15 +651,17 @@ class ApiService {
   }
 
   async createHospital(hospital: Partial<Hospital>): Promise<{ success: boolean; hospital?: Hospital; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Administrator sign-in required to add hospitals.' };
+    }
     try {
-      const res = await fetch(`${this.baseUrl}/hospitals`, {
+      const res = await this.authFetch(`${this.baseUrl}/hospitals`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(hospital)
       });
       const data = await res.json();
       if (res.ok && data.success && data.hospital) {
-        // Sync local storage cache
         try {
           const cached = localStorage.getItem('xenon_hospitals');
           const list: Hospital[] = cached ? JSON.parse(cached) : [];
@@ -337,43 +673,16 @@ class ApiService {
       }
       return { success: false, error: data.error || 'Failed to save hospital' };
     } catch (err: any) {
-      console.warn('Network error creating hospital, persisting to local storage:', err);
-      try {
-        const fallback: Hospital = {
-          id: hospital.id || `hosp_${Date.now()}`,
-          name: hospital.name || 'Emergency Center',
-          name_np: hospital.name_np || hospital.name || 'आपतकालीन केन्द्र',
-          address: hospital.address || 'Kathmandu Valley',
-          district: hospital.district || 'Kathmandu',
-          phone: hospital.phone || '+977-01-4000000',
-          emergency: hospital.emergency || '102',
-          email: hospital.email || 'info@hospital.np',
-          website: hospital.website || '',
-          type: hospital.type || 'Government',
-          beds: hospital.beds || 50,
-          icu: Boolean(hospital.icu),
-          specialties: hospital.specialties || ['Emergency & Trauma'],
-          open_247: hospital.open_247 !== undefined ? hospital.open_247 : true,
-          rating: hospital.rating || 4.5,
-          lat: hospital.lat || 27.7052,
-          lng: hospital.lng || 85.3142,
-          description: hospital.description || 'Healthcare facility'
-        };
-        const cached = localStorage.getItem('xenon_hospitals');
-        const list: Hospital[] = cached ? JSON.parse(cached) : [];
-        const updated = [fallback, ...list.filter(h => h.id !== fallback.id)];
-        localStorage.setItem('xenon_hospitals', JSON.stringify(updated));
-        window.dispatchEvent(new Event('xenon-hospitals-updated'));
-        return { success: true, hospital: fallback };
-      } catch (e: any) {
-        return { success: false, error: e?.message };
-      }
+      return { success: false, error: err?.message || 'Failed to save hospital' };
     }
   }
 
   async updateHospital(id: string, updates: Partial<Hospital>): Promise<{ success: boolean; hospital?: Hospital; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Administrator sign-in required.' };
+    }
     try {
-      const res = await fetch(`${this.baseUrl}/hospitals/${encodeURIComponent(id)}`, {
+      const res = await this.authFetch(`${this.baseUrl}/hospitals/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates)
@@ -398,8 +707,9 @@ class ApiService {
   }
 
   async deleteHospital(id: string): Promise<boolean> {
+    if (!this.getAuthToken()) return false;
     try {
-      const res = await fetch(`${this.baseUrl}/hospitals/${encodeURIComponent(id)}`, {
+      const res = await this.authFetch(`${this.baseUrl}/hospitals/${encodeURIComponent(id)}`, {
         method: 'DELETE'
       });
       if (res.ok) {
@@ -419,12 +729,87 @@ class ApiService {
   }
 
   // --------------------------------------------------------------------------
-  // APPOINTMENTS & DOCTORS PERSISTENCE
+  // APPOINTMENTS, MESSAGES & DOCTORS PERSISTENCE
   // --------------------------------------------------------------------------
 
-  async createAppointment(apt: Appointment): Promise<{ success: boolean; appointment?: Appointment; error?: string }> {
+  async getDoctors(): Promise<Doctor[]> {
     try {
-      const res = await fetch(`${this.baseUrl}/appointments`, {
+      const res = await fetch(`${this.baseUrl}/doctors`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.doctors) && data.doctors.length > 0) {
+          const safeDocs = data.doctors.map(stripSensitiveUserFields);
+          try {
+            localStorage.setItem('telemed_doctors', JSON.stringify(safeDocs));
+          } catch {}
+          return safeDocs;
+        }
+      }
+    } catch (err) {
+      console.warn('API error fetching doctors, using local cache:', err);
+    }
+    try {
+      const cached = localStorage.getItem('telemed_doctors');
+      if (cached) {
+        return (JSON.parse(cached) as Doctor[]).map(stripSensitiveUserFields);
+      }
+    } catch {}
+    return [];
+  }
+
+  async saveDoctor(doc: Doctor & { pin?: string }): Promise<{ success: boolean; doctor?: Doctor; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Authentication required to modify doctor profiles.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/doctors`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(doc)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const safeDoc = data.doctor ? stripSensitiveUserFields(data.doctor) : stripSensitiveUserFields(doc);
+        return { success: true, doctor: safeDoc };
+      }
+      return { success: false, error: data.error || 'Failed to persist doctor' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  async deleteDoctor(id: string): Promise<boolean> {
+    if (!this.getAuthToken()) return false;
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/doctors/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async getAppointments(): Promise<Appointment[]> {
+    if (!this.getAuthToken()) return [];
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/appointments`);
+      if (res.ok) {
+        const data = await res.json();
+        return Array.isArray(data.appointments) ? data.appointments : [];
+      }
+    } catch (err) {
+      console.warn('Error fetching appointments:', err);
+    }
+    return [];
+  }
+
+  async createAppointment(apt: Appointment): Promise<{ success: boolean; appointment?: Appointment; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Sign in required to persist appointments.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/appointments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(apt)
@@ -435,25 +820,144 @@ class ApiService {
       }
       return { success: false, error: data.error || 'Failed to record appointment in database' };
     } catch (err: any) {
-      console.warn('Network error saving appointment, local cache used:', err);
-      return { success: true, appointment: apt };
+      return { success: false, error: err?.message || 'Network error saving appointment' };
     }
   }
 
-  async saveDoctor(doc: Doctor): Promise<{ success: boolean; doctor?: Doctor; error?: string }> {
+  async saveMessage(msg: ChatMessage): Promise<{ success: boolean; message?: ChatMessage; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Authentication required' };
+    }
     try {
-      const res = await fetch(`${this.baseUrl}/doctors`, {
+      const res = await this.authFetch(`${this.baseUrl}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(doc)
+        body: JSON.stringify(msg)
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        return { success: true, doctor: data.doctor || doc };
+        return { success: true, message: data.message };
       }
-      return { success: false, error: data.error || 'Failed to persist doctor' };
+      return { success: false, error: data.error || 'Failed to save message' };
     } catch (err: any) {
-      return { success: false, error: err?.message };
+      return { success: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  async syncOfflineQueue(
+    appointments: Appointment[],
+    messages: ChatMessage[]
+  ): Promise<{ success: boolean; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Sign in required before syncing queued data.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appointments, messages })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        return { success: true };
+      }
+      return { success: false, error: data.error || `Sync server responded with ${res.status}` };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Synchronization failed' };
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // ADMIN SEO / SITEMAP SERVICES
+  // --------------------------------------------------------------------------
+
+  async getSitemap(): Promise<{ success: boolean; payload?: SitemapInspectionPayload; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap`);
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, payload: data };
+      }
+      return { success: false, error: data.error || 'Failed to inspect live sitemap.xml.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Unable to load sitemap configuration.' };
+    }
+  }
+
+  async syncSitemap(): Promise<{ success: boolean; payload?: SitemapInspectionPayload & { syncedFiles?: string[] }; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap/sync`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, payload: data };
+      }
+      return { success: false, error: data.error || 'Failed to write static sitemap snapshot.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Static sitemap sync failed.' };
+    }
+  }
+
+  async updateSitemapRoute(
+    path: string,
+    updates: { enabled?: boolean; changefreq?: SitemapChangeFreq; priority?: string }
+  ): Promise<{ success: boolean; payload?: SitemapInspectionPayload; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, ...updates })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, payload: data };
+      }
+      return { success: false, error: data.error || 'Failed to update route configuration.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to update route configuration.' };
+    }
+  }
+
+  async addSitemapCustomRoute(route: {
+    path: string;
+    label: string;
+    changefreq: SitemapChangeFreq;
+    priority: string;
+    multilingual: boolean;
+    enabled: boolean;
+  }): Promise<{ success: boolean; payload?: SitemapInspectionPayload; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap/custom`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(route)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, payload: data };
+      }
+      return { success: false, error: data.error || 'Unable to save custom route.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Unable to save custom route.' };
+    }
+  }
+
+  async deleteSitemapCustomRoute(id: string): Promise<{ success: boolean; payload?: SitemapInspectionPayload; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap/custom/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true, payload: data };
+      }
+      return { success: false, error: data.error || 'Unable to remove custom route.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Unable to remove custom route.' };
     }
   }
 
@@ -462,8 +966,9 @@ class ApiService {
   // --------------------------------------------------------------------------
 
   async getDatabaseStatus(): Promise<DatabaseStatus | null> {
+    if (!this.getAuthToken()) return null;
     try {
-      const res = await fetch(`${this.baseUrl}/database/status`);
+      const res = await this.authFetch(`${this.baseUrl}/database/status`);
       if (res.ok) {
         return await res.json();
       }
@@ -474,8 +979,9 @@ class ApiService {
   }
 
   async getSecurityAuditLogs(): Promise<SecurityAuditLog[]> {
+    if (!this.getAuthToken()) return [];
     try {
-      const res = await fetch(`${this.baseUrl}/security/audit-logs`);
+      const res = await this.authFetch(`${this.baseUrl}/security/audit-logs`);
       if (res.ok) {
         const data = await res.json();
         return Array.isArray(data.logs) ? data.logs : [];
@@ -487,8 +993,9 @@ class ApiService {
   }
 
   async logSecurityEvent(event: string, actor: string, severity: 'info' | 'warning' | 'critical', details: string): Promise<void> {
+    if (!this.getAuthToken()) return;
     try {
-      await fetch(`${this.baseUrl}/security/audit-event`, {
+      await this.authFetch(`${this.baseUrl}/security/audit-event`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ event, actor, severity, details })
@@ -496,17 +1003,18 @@ class ApiService {
     } catch {}
   }
 
-  // Helper to keep local storage in sync
+  // Helper to keep sanitized local user cache in sync (never writes credentials)
   private syncUserToLocalCaches(user: User): void {
+    const safeUser = stripSensitiveUserFields(user);
     try {
-      localStorage.setItem('telemed_current_user', JSON.stringify(user));
+      localStorage.setItem('telemed_current_user', JSON.stringify(safeUser));
       const cached = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
-      let list: User[] = cached ? JSON.parse(cached) : [];
-      const idx = list.findIndex(u => u.id === user.id || u.username === user.username);
+      let list: User[] = cached ? JSON.parse(cached).map(stripSensitiveUserFields) : [];
+      const idx = list.findIndex(u => u.id === safeUser.id || u.username === safeUser.username);
       if (idx >= 0) {
-        list[idx] = user;
+        list[idx] = safeUser;
       } else {
-        list.unshift(user);
+        list.unshift(safeUser);
       }
       localStorage.setItem('xenon_users', JSON.stringify(list));
       localStorage.setItem('telemed_users', JSON.stringify(list));

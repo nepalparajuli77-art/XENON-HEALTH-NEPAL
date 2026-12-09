@@ -1,5 +1,6 @@
 import { Appointment, ChatMessage, SyncStatus } from '../types';
 import { addActivityLog } from '../data/activityService';
+import { api } from './api';
 
 const PENDING_APPOINTMENTS_KEY = 'telemed_pending_appointments';
 const PENDING_MESSAGES_KEY = 'telemed_pending_messages';
@@ -169,6 +170,10 @@ export async function pushPendingQueueToDatabase(): Promise<{
     return { success: false, syncedAppointments: 0, syncedMessages: 0, message: 'App is currently offline' };
   }
 
+  if (!api.getAuthToken()) {
+    return { success: false, syncedAppointments: 0, syncedMessages: 0, message: 'Sign in required before syncing' };
+  }
+
   const pendingApts = getPendingAppointments();
   const pendingMsgs = getPendingMessages();
 
@@ -182,22 +187,10 @@ export async function pushPendingQueueToDatabase(): Promise<{
   try {
     console.log(`[SyncService] Pushing ${pendingApts.length} appointments and ${pendingMsgs.length} messages to /api/sync...`);
 
-    const response = await fetch('/api/sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        appointments: pendingApts,
-        messages: pendingMsgs
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Sync server responded with status: ${response.status}`);
+    const syncRes = await api.syncOfflineQueue(pendingApts, pendingMsgs);
+    if (!syncRes.success) {
+      throw new Error(syncRes.error || 'Sync server rejected offline queue');
     }
-
-    const data = await response.json();
 
     // Mark stored appointments in telemed_appointments as synced
     try {

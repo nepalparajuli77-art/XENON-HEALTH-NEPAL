@@ -260,9 +260,13 @@ const DirectionsRendererChild: React.FC<DirectionsRendererChildProps> = ({
             const leg = primaryRoute.legs[0];
 
             const stepsList = (leg.steps || []).map((step) => {
-              const tempDiv = document.createElement('div');
-              tempDiv.innerHTML = step.instructions || '';
-              return tempDiv.textContent || tempDiv.innerText || step.instructions || '';
+              const rawHtml = step.instructions || '';
+              try {
+                const parsed = new DOMParser().parseFromString(rawHtml, 'text/html');
+                return parsed.body.textContent || rawHtml;
+              } catch {
+                return rawHtml;
+              }
             });
 
             onRouteComputed({

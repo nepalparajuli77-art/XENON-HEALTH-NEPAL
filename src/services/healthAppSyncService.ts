@@ -10,6 +10,7 @@ import {
   VitalLogPoint,
 } from '../types';
 import { evaluateHeartRate, evaluateSpO2, VitalsEvaluation } from '../utils/vitalsEvaluator';
+import { api } from './api';
 
 export interface BaselineVitalsContext {
   systolicBP: number;
@@ -667,21 +668,24 @@ export async function commitSyncedVitals(params: {
 
   if (currentUser) {
     try {
-      localStorage.setItem(
-        'telemed_current_user',
-        JSON.stringify({ ...currentUser, vitals: updatedVitals })
-      );
+      const safeUser: Record<string, any> = { ...currentUser, vitals: updatedVitals };
+      delete safeUser.password;
+      delete safeUser.password_hash;
+      delete safeUser.password_salt;
+      delete safeUser.pin;
+      delete safeUser.pin_hash;
+      delete safeUser.pin_salt;
+      delete safeUser.sync_key;
+      localStorage.setItem('telemed_current_user', JSON.stringify(safeUser));
     } catch {}
   }
 
-  // Push to Express backend for persistent session continuity
-  try {
-    await fetch(`/api/vitals/${encodeURIComponent(userId)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(mergedLogs),
-    });
-  } catch {}
+  // Push to Express backend when an authenticated session is active
+  if (api.getAuthToken()) {
+    try {
+      await api.saveVitals(userId, mergedLogs);
+    } catch {}
+  }
 
   // Persist to Firestore if Firebase Auth session is active
   try {
@@ -716,12 +720,11 @@ export async function fetchPendingMobileSync(params: {
   onUpdateUserVitals?: (vitals: UserVitals) => void;
 }): Promise<{ newCount: number; latestLog?: VitalLogPoint }> {
   const { userId, currentUser, onUpdateUserVitals } = params;
-  const res = await fetch(`/api/vitals/health-sync/${encodeURIComponent(userId)}`);
-  if (!res.ok) {
-    throw new Error('Unable to reach mobile health sync service.');
+  const syncRes = await api.getHealthSync(userId);
+  if (!syncRes.success) {
+    throw new Error(syncRes.error || 'Unable to reach mobile health sync service.');
   }
-  const data = await res.json();
-  const readings: VitalLogPoint[] = Array.isArray(data.readings) ? data.readings : [];
+  const readings: VitalLogPoint[] = Array.isArray(syncRes.readings) ? syncRes.readings : [];
 
   if (readings.length === 0) {
     return { newCount: 0 };

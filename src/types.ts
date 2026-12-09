@@ -76,7 +76,7 @@ export interface Doctor {
   reviews_count?: number;
   languages: string[];
   schedule: string;
-  pin?: string;
+  pinConfigured?: boolean;
   nmc_record?: NmcVerificationRecord;
 }
 

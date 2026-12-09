@@ -11,6 +11,33 @@ export interface BackupSnapshot {
 const BACKUP_HISTORY_KEY = 'xenon_auto_backups_history';
 const MAX_BACKUPS = 15;
 
+function sanitizeSensitiveBackupPayload(key: string, rawVal: string | null): string | null {
+  if (!rawVal) return rawVal;
+  if (key !== 'xenon_users' && key !== 'telemed_users' && key !== 'telemed_doctors') {
+    return rawVal;
+  }
+  try {
+    const parsed = JSON.parse(rawVal);
+    if (!Array.isArray(parsed)) return rawVal;
+    const sanitized = parsed.map((item: Record<string, any>) => {
+      if (!item || typeof item !== 'object') return item;
+      const copy = { ...item };
+      delete copy.password;
+      delete copy.password_hash;
+      delete copy.password_salt;
+      delete copy.pin;
+      delete copy.pin_hash;
+      delete copy.pin_salt;
+      delete copy.sync_key;
+      delete copy.currentPassword;
+      return copy;
+    });
+    return JSON.stringify(sanitized);
+  } catch {
+    return rawVal;
+  }
+}
+
 /**
  * Capture a complete snapshot of all Xenon Telemedicine keys in localStorage
  */
@@ -45,7 +72,7 @@ export const captureBackupSnapshot = (actionType: string, summary: string): Back
 
     const dataSnapshot: Record<string, string | null> = {};
     keysToBackup.forEach(key => {
-      dataSnapshot[key] = localStorage.getItem(key);
+      dataSnapshot[key] = sanitizeSensitiveBackupPayload(key, localStorage.getItem(key));
     });
 
     const newBackup: BackupSnapshot = {
@@ -104,7 +131,10 @@ export const restoreFromSnapshot = (snapshot: BackupSnapshot): boolean => {
       if (val === null) {
         localStorage.removeItem(key);
       } else {
-        localStorage.setItem(key, val);
+        const sanitized = sanitizeSensitiveBackupPayload(key, val);
+        if (sanitized !== null) {
+          localStorage.setItem(key, sanitized);
+        }
       }
     });
     triggerHaptic('success');

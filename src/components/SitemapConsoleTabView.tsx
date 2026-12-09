@@ -20,6 +20,7 @@ import type {
   SitemapInspectionPayload,
   SitemapRouteEntry
 } from '../types';
+import { api } from '../services/api';
 
 interface SitemapConsoleTabViewProps {
   showToast: (msg: string) => void;
@@ -70,12 +71,11 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/seo/sitemap');
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to inspect live sitemap.xml.');
+      const res = await api.getSitemap();
+      if (!res.success || !res.payload) {
+        throw new Error(res.error || 'Failed to inspect live sitemap.xml.');
       }
-      setPayload(data);
+      setPayload(res.payload);
     } catch (err: any) {
       setError(err?.message || 'Unable to load sitemap configuration.');
     } finally {
@@ -90,13 +90,12 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
   const handleSyncStatic = async () => {
     setSyncing(true);
     try {
-      const res = await fetch('/api/seo/sitemap/sync', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to write static sitemap snapshot.');
+      const res = await api.syncSitemap();
+      if (!res.success || !res.payload) {
+        throw new Error(res.error || 'Failed to write static sitemap snapshot.');
       }
-      setPayload(data);
-      showToast(`Synced ${data.syncedFiles?.join(', ') || 'public/sitemap.xml'} (${data.stats?.enabledUrls || 0} URLs)`);
+      setPayload(res.payload);
+      showToast(`Synced ${res.payload.syncedFiles?.join(', ') || 'public/sitemap.xml'} (${res.payload.stats?.enabledUrls || 0} URLs)`);
     } catch (err: any) {
       showToast(err?.message || 'Static sitemap sync failed.');
     } finally {
@@ -134,19 +133,11 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
   ) => {
     setBusyPath(entry.path);
     try {
-      const res = await fetch('/api/seo/sitemap/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          path: entry.path,
-          ...updates
-        })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to update route configuration.');
+      const res = await api.updateSitemapRoute(entry.path, updates);
+      if (!res.success || !res.payload) {
+        throw new Error(res.error || 'Failed to update route configuration.');
       }
-      setPayload(data);
+      setPayload(res.payload);
       showToast(`Updated SEO metadata for ${entry.path}`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to update route configuration.');
@@ -172,23 +163,18 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
 
     setSavingCustom(true);
     try {
-      const res = await fetch('/api/seo/sitemap/custom', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          path: normalized,
-          label: customLabel.trim() || normalized,
-          changefreq: customChangefreq,
-          priority: customPriority,
-          multilingual: customMultilingual,
-          enabled: true
-        })
+      const res = await api.addSitemapCustomRoute({
+        path: normalized,
+        label: customLabel.trim() || normalized,
+        changefreq: customChangefreq,
+        priority: customPriority,
+        multilingual: customMultilingual,
+        enabled: true
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Unable to save custom route.');
+      if (!res.success || !res.payload) {
+        throw new Error(res.error || 'Unable to save custom route.');
       }
-      setPayload(data);
+      setPayload(res.payload);
       setCustomPath('');
       setCustomLabel('');
       setShowAddForm(false);
@@ -203,14 +189,11 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
   const handleDeleteCustomRoute = async (entry: SitemapRouteEntry) => {
     setBusyPath(entry.path);
     try {
-      const res = await fetch(`/api/seo/sitemap/custom/${encodeURIComponent(entry.id)}`, {
-        method: 'DELETE'
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Unable to remove custom route.');
+      const res = await api.deleteSitemapCustomRoute(entry.id);
+      if (!res.success || !res.payload) {
+        throw new Error(res.error || 'Unable to remove custom route.');
       }
-      setPayload(data);
+      setPayload(res.payload);
       showToast(`Removed ${entry.path} from sitemap.`);
     } catch (err: any) {
       showToast(err?.message || 'Unable to remove custom route.');

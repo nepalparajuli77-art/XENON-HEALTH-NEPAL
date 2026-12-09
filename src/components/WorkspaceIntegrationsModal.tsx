@@ -18,6 +18,7 @@ import {
 import { workspaceService, GoogleContact } from '../services/workspace.ts';
 import { User, Language } from '../types.ts';
 import { api } from '../services/api.ts';
+import { getCachedAccessToken, googleSignIn } from '../lib/firebase.ts';
 
 interface WorkspaceIntegrationsModalProps {
   isOpen: boolean;
@@ -46,7 +47,7 @@ export const WorkspaceIntegrationsModal: React.FC<WorkspaceIntegrationsModalProp
 
   // Recovery State
   const [recoveryEmail, setRecoveryEmail] = useState(currentUser?.email || '');
-  const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
+  const [otpSent, setOtpSent] = useState(false);
   const [enteredOtp, setEnteredOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [isSendingOtp, setIsSendingOtp] = useState(false);
@@ -102,17 +103,21 @@ export const WorkspaceIntegrationsModal: React.FC<WorkspaceIntegrationsModalProp
 
     setIsSendingOtp(true);
     setRecoveryError(null);
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
 
     try {
-      const res = await workspaceService.sendAccountRecoveryEmail(
-        recoveryEmail.trim(),
-        code,
-        currentUser?.full_name || 'Patient'
-      );
+      let token = getCachedAccessToken();
+      if (!token) {
+        const gRes = await googleSignIn();
+        token = gRes?.accessToken || null;
+      }
+      if (!token) {
+        setRecoveryError('Google Workspace authorization is required to send an OTP code.');
+        return;
+      }
 
+      const res = await api.requestPasswordReset(recoveryEmail.trim(), token);
       if (res.success) {
-        setGeneratedOtp(code);
+        setOtpSent(true);
       } else {
         setRecoveryError(res.error || 'Failed to send recovery email via Gmail API.');
       }
@@ -124,22 +129,22 @@ export const WorkspaceIntegrationsModal: React.FC<WorkspaceIntegrationsModalProp
   };
 
   const handleVerifyOtpAndReset = async () => {
-    if (enteredOtp !== generatedOtp) {
-      setRecoveryError('Invalid verification code. Please check your Gmail inbox.');
+    if (enteredOtp.trim().length !== 6) {
+      setRecoveryError('Please enter the 6-digit verification code from your email.');
       return;
     }
-    if (newPassword.length < 6) {
-      setRecoveryError('Password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      setRecoveryError('Password must be at least 8 characters.');
       return;
     }
 
-    // Save password update
-    if (currentUser) {
-      const updated = { ...currentUser, password: newPassword };
-      await api.updateUser(currentUser.id, { password: newPassword });
-      if (onUpdateCurrentUser) onUpdateCurrentUser(updated);
+    const res = await api.resetPasswordWithOtp(recoveryEmail.trim(), enteredOtp.trim(), newPassword);
+    if (!res.success || !res.user) {
+      setRecoveryError(res.error || 'Invalid or expired OTP code.');
+      return;
     }
 
+    if (onUpdateCurrentUser) onUpdateCurrentUser(res.user);
     setRecoverySuccess(true);
     setRecoveryError(null);
   };
@@ -297,7 +302,7 @@ export const WorkspaceIntegrationsModal: React.FC<WorkspaceIntegrationsModalProp
                   Done
                 </button>
               </div>
-            ) : !generatedOtp ? (
+            ) : !otpSent ? (
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -350,11 +355,11 @@ export const WorkspaceIntegrationsModal: React.FC<WorkspaceIntegrationsModalProp
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    New Secure Password
+                    New Secure Password (min 8 chars)
                   </label>
                   <input
                     type="password"
-                    placeholder="Enter at least 6 characters"
+                    placeholder="Enter at least 8 characters"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"

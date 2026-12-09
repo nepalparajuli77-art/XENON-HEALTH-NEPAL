@@ -2,27 +2,87 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
-    function isAuthenticated() {
+    // Default deny fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitive helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
       return request.auth != null;
     }
 
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'nepal.parajuli.77@gmail.com'
+      );
+    }
+
+    function isDoctor() {
+      return isEmailVerified()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'doctor';
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'role'])
+        && data.keys().hasOnly(['id', 'name', 'email', 'role', 'phone', 'avatar', 'district', 'specialty', 'nmcNumber', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['patient', 'doctor', 'developer', 'paramedic']
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 500))
+        && (!('district' in data) || (data.district is string && data.district.size() <= 100))
+        && (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 120))
+        && (!('nmcNumber' in data) || (data.nmcNumber is string && data.nmcNumber.size() <= 40))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
     function isValidVitalLog(data, userId) {
       return data.keys().hasAll(['id', 'userId', 'timestamp', 'heartRate', 'spO2', 'source'])
-        && data.keys().hasOnly(['id', 'userId', 'timestamp', 'dateLabel', 'timeLabel', 'heartRate', 'spO2', 'systolicBP', 'diastolicBP', 'bloodGlucose', 'temperature', 'weightKg', 'altitudeMeters', 'source', 'deviceName', 'notes'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'timestamp', 'dateLabel', 'timeLabel',
+          'heartRate', 'spO2', 'systolicBP', 'diastolicBP',
+          'bloodGlucose', 'temperature', 'weightKg', 'altitudeMeters',
+          'source', 'deviceName', 'notes'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
         && data.userId == userId
-        && data.id is string && data.id.size() <= 128
-        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64
+        && (!('dateLabel' in data) || (data.dateLabel is string && data.dateLabel.size() <= 40))
+        && (!('timeLabel' in data) || (data.timeLabel is string && data.timeLabel.size() <= 40))
         && data.heartRate is number && data.heartRate >= 30 && data.heartRate <= 220
         && data.spO2 is number && data.spO2 >= 50 && data.spO2 <= 100
+        && (!('systolicBP' in data) || (data.systolicBP is number && data.systolicBP >= 50 && data.systolicBP <= 300))
+        && (!('diastolicBP' in data) || (data.diastolicBP is number && data.diastolicBP >= 30 && data.diastolicBP <= 200))
+        && (!('bloodGlucose' in data) || (data.bloodGlucose is number && data.bloodGlucose >= 20 && data.bloodGlucose <= 1000))
+        && (!('temperature' in data) || (data.temperature is number && data.temperature >= 80 && data.temperature <= 115))
+        && (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 1 && data.weightKg <= 400))
+        && (!('altitudeMeters' in data) || (data.altitudeMeters is number && data.altitudeMeters >= -500 && data.altitudeMeters <= 9000))
         && data.source in ['manual', 'apple_health', 'samsung_health']
         && (!('deviceName' in data) || (data.deviceName is string && data.deviceName.size() <= 120))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
@@ -30,85 +90,296 @@ service cloud.firestore {
 
     function isValidHealthConnection(data, userId) {
       return data.keys().hasAll(['ecosystem', 'userId', 'connected', 'deviceModel', 'importedCount', 'syncMethod'])
-        && data.keys().hasOnly(['ecosystem', 'userId', 'connected', 'deviceModel', 'lastSyncedAt', 'importedCount', 'latestHeartRate', 'latestSpO2', 'syncMethod'])
+        && data.keys().hasOnly([
+          'ecosystem', 'userId', 'connected', 'deviceModel',
+          'lastSyncedAt', 'importedCount', 'latestHeartRate', 'latestSpO2', 'syncMethod'
+        ])
+        && isValidId(data.userId)
         && data.userId == userId
         && data.ecosystem in ['apple_health', 'samsung_health']
         && data.connected is bool
-        && data.deviceModel is string && data.deviceModel.size() <= 120
-        && data.importedCount is number && data.importedCount >= 0
+        && data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 120
+        && data.importedCount is number && data.importedCount >= 0 && data.importedCount <= 1000000
         && data.syncMethod in ['export_file', 'mobile_bridge']
-        && (!('lastSyncedAt' in data) || data.lastSyncedAt == null || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 64))
+        && (!('lastSyncedAt' in data) || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 64))
         && (!('latestHeartRate' in data) || (data.latestHeartRate is number && data.latestHeartRate >= 30 && data.latestHeartRate <= 220))
         && (!('latestSpO2' in data) || (data.latestSpO2 is number && data.latestSpO2 >= 50 && data.latestSpO2 <= 100));
     }
 
-    // Users Collection: Users manage their own profile; authenticated users can read practitioner profiles
-    match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.auth.uid == userId;
-      allow update: if isAuthenticated() && request.auth.uid == userId;
-      allow delete: if false; // Profiles are soft-deleted or preserved for medical audits
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['id', 'patientId', 'doctorId', 'status'])
+        && data.keys().hasOnly([
+          'id', 'patientId', 'patientName', 'doctorId', 'doctorName',
+          'scheduledTime', 'status', 'symptoms', 'meetingUrl', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.patientId)
+        && isValidId(data.doctorId)
+        && (!('patientName' in data) || (data.patientName is string && data.patientName.size() <= 120))
+        && (!('doctorName' in data) || (data.doctorName is string && data.doctorName.size() <= 120))
+        && (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 64))
+        && data.status in ['scheduled', 'in-progress', 'completed', 'cancelled']
+        && (!('symptoms' in data) || (data.symptoms is string && data.symptoms.size() <= 1000))
+        && (!('meetingUrl' in data) || (data.meetingUrl is string && data.meetingUrl.size() <= 500))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
 
-      // Owner-scoped Vitals Telemetry Logs (Apple Health, Samsung Health, and manual checkpoints)
+    function isValidPrescription(data) {
+      return data.keys().hasAll(['id', 'patientId', 'doctorId', 'diagnosis'])
+        && data.keys().hasOnly([
+          'id', 'appointmentId', 'patientId', 'doctorId', 'doctorName',
+          'nmcNumber', 'diagnosis', 'instructions', 'digitalSignature', 'issuedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.patientId)
+        && isValidId(data.doctorId)
+        && (!('appointmentId' in data) || isValidId(data.appointmentId))
+        && (!('doctorName' in data) || (data.doctorName is string && data.doctorName.size() <= 120))
+        && (!('nmcNumber' in data) || (data.nmcNumber is string && data.nmcNumber.size() <= 40))
+        && data.diagnosis is string && data.diagnosis.size() >= 1 && data.diagnosis.size() <= 1000
+        && (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 2000))
+        && (!('digitalSignature' in data) || (data.digitalSignature is string && data.digitalSignature.size() <= 512))
+        && (!('issuedAt' in data) || (data.issuedAt is string && data.issuedAt.size() <= 64));
+    }
+
+    function isValidEmergencyRequest(data) {
+      return data.keys().hasAll(['id', 'userId', 'lat', 'lng', 'status'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userPhone', 'lat', 'lng', 'locationLabel',
+          'hospitalId', 'hospitalName', 'status', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && (!('userPhone' in data) || (data.userPhone is string && data.userPhone.size() <= 40))
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 300))
+        && (!('hospitalId' in data) || isValidId(data.hospitalId))
+        && (!('hospitalName' in data) || (data.hospitalName is string && data.hospitalName.size() <= 200))
+        && data.status in ['pending', 'dispatched', 'en-route', 'resolved']
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'event', 'actor', 'severity', 'timestamp'])
+        && data.keys().hasOnly(['id', 'event', 'actor', 'severity', 'details', 'timestamp'])
+        && isValidId(data.id)
+        && data.event is string && data.event.size() >= 1 && data.event.size() <= 120
+        && data.actor is string && data.actor.size() >= 1 && data.actor.size() <= 128
+        && data.severity in ['info', 'warning', 'critical']
+        && (!('details' in data) || (data.details is string && data.details.size() <= 1000))
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64;
+    }
+
+    // Admin access collection (managed out-of-band only)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Users Collection: strictly owner-only or admin read/write; prevent self-role escalation
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().id == request.auth.uid);
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().id == userId
+        && ((isOwner(userId) && incoming().role == 'patient') || isAdmin());
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'avatar', 'district', 'specialty', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      // Owner-scoped Vitals Telemetry Logs
       match /vitals_logs/{logId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(logId) && isValidVitalLog(request.resource.data, userId);
-        allow update: if isOwner(userId) && isValidId(logId) && isValidVitalLog(request.resource.data, userId) && request.resource.data.userId == resource.data.userId;
-        allow delete: if isOwner(userId) && isValidId(logId);
+        allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin()) && existing().userId == userId;
+        allow create: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(logId)
+          && isOwner(userId)
+          && isValidVitalLog(incoming(), userId)
+          && incoming().id == logId;
+        allow update: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(logId)
+          && isOwner(userId)
+          && isValidVitalLog(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'timestamp', 'dateLabel', 'timeLabel', 'heartRate', 'spO2',
+            'systolicBP', 'diastolicBP', 'bloodGlucose', 'temperature',
+            'weightKg', 'altitudeMeters', 'source', 'deviceName', 'notes'
+          ]);
+        allow delete: if isEmailVerified() && isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
       }
 
-      // Owner-scoped Health App Connections (Apple Health & Samsung Health metadata)
+      // Owner-scoped Health App Connections
       match /health_connections/{connectionId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(connectionId) && isValidHealthConnection(request.resource.data, userId);
-        allow update: if isOwner(userId) && isValidId(connectionId) && isValidHealthConnection(request.resource.data, userId) && request.resource.data.userId == resource.data.userId;
-        allow delete: if isOwner(userId) && isValidId(connectionId);
+        allow get: if isValidId(userId) && isValidId(connectionId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin()) && existing().userId == userId;
+        allow create: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(connectionId)
+          && connectionId in ['apple_health', 'samsung_health']
+          && isOwner(userId)
+          && isValidHealthConnection(incoming(), userId)
+          && incoming().ecosystem == connectionId;
+        allow update: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(connectionId)
+          && isOwner(userId)
+          && isValidHealthConnection(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().ecosystem == existing().ecosystem
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'connected', 'deviceModel', 'lastSyncedAt', 'importedCount',
+            'latestHeartRate', 'latestSpO2', 'syncMethod'
+          ]);
+        allow delete: if isEmailVerified() && isValidId(userId) && isValidId(connectionId) && (isOwner(userId) || isAdmin());
       }
     }
 
     // Appointments Collection
     match /appointments/{appointmentId} {
-      allow read: if isAuthenticated() && (
-        resource.data.patientId == request.auth.uid ||
-        resource.data.doctorId == request.auth.uid
+      allow get: if isSignedIn() && isValidId(appointmentId) && (
+        existing().patientId == request.auth.uid ||
+        existing().doctorId == request.auth.uid ||
+        isAdmin()
       );
-      allow create: if isAuthenticated() && request.resource.data.patientId == request.auth.uid;
-      allow update: if isAuthenticated() && (
-        resource.data.patientId == request.auth.uid ||
-        resource.data.doctorId == request.auth.uid
+      allow list: if isSignedIn() && (
+        existing().patientId == request.auth.uid ||
+        existing().doctorId == request.auth.uid ||
+        isAdmin()
       );
+      allow create: if isEmailVerified()
+        && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().id == appointmentId
+        && incoming().patientId == request.auth.uid
+        && incoming().status == 'scheduled';
+      allow update: if isEmailVerified()
+        && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().id == existing().id
+        && incoming().patientId == existing().patientId
+        && incoming().doctorId == existing().doctorId
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'completed'
+            && existing().status != 'cancelled'
+            && (
+              (
+                existing().patientId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'symptoms', 'scheduledTime'])
+                && incoming().status in ['scheduled', 'cancelled']
+              ) ||
+              (
+                existing().doctorId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'meetingUrl', 'scheduledTime'])
+                && incoming().status in ['scheduled', 'in-progress', 'completed', 'cancelled']
+              )
+            )
+          )
+        );
       allow delete: if false;
     }
 
     // Prescriptions Collection
     match /prescriptions/{prescriptionId} {
-      allow read: if isAuthenticated() && (
-        resource.data.patientId == request.auth.uid ||
-        resource.data.doctorId == request.auth.uid
+      allow get: if isSignedIn() && isValidId(prescriptionId) && (
+        existing().patientId == request.auth.uid ||
+        existing().doctorId == request.auth.uid ||
+        isAdmin()
       );
-      allow create: if isAuthenticated() && request.resource.data.doctorId == request.auth.uid;
-      allow update: if isAuthenticated() && resource.data.doctorId == request.auth.uid;
+      allow list: if isSignedIn() && (
+        existing().patientId == request.auth.uid ||
+        existing().doctorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isEmailVerified()
+        && isValidId(prescriptionId)
+        && isValidPrescription(incoming())
+        && incoming().id == prescriptionId
+        && ((isDoctor() && incoming().doctorId == request.auth.uid) || isAdmin());
+      allow update: if isEmailVerified()
+        && isValidId(prescriptionId)
+        && isValidPrescription(incoming())
+        && incoming().id == existing().id
+        && incoming().patientId == existing().patientId
+        && incoming().doctorId == existing().doctorId
+        && (
+          isAdmin() ||
+          (
+            isDoctor()
+            && existing().doctorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['diagnosis', 'instructions'])
+          )
+        );
       allow delete: if false;
     }
 
-    // Emergency Requests Collection
+    // Emergency Requests Collection (Owner or Admin only)
     match /emergency_requests/{requestId} {
-      allow read: if isAuthenticated();
-      allow create: if true; // Open to emergency callers
-      allow update: if isAuthenticated();
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isEmailVerified()
+        && isValidId(requestId)
+        && isValidEmergencyRequest(incoming())
+        && incoming().id == requestId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending';
+      allow update: if isEmailVerified()
+        && isValidId(requestId)
+        && isValidEmergencyRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'resolved'
+            && existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['userPhone', 'lat', 'lng', 'locationLabel'])
+          )
+        );
       allow delete: if false;
     }
 
-    // Immutable Audit Logs Collection
+    // Immutable Audit Logs Collection (Admin read; verified self-actor create; immutable)
     match /audit_logs/{logId} {
-      allow read: if isAuthenticated();
-      allow create: if true; // System & client security events
-      allow update, delete: if false; // Immutable audit log
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && (incoming().actor == request.auth.uid || isAdmin());
+      allow update, delete: if false;
     }
 
-    // Health check collection for connection testing
+    // Read-only startup connection check sentinel
     match /health/{docId} {
-      allow read, write: if true;
+      allow get: if docId == 'connection-check';
+      allow list, create, update, delete: if false;
     }
   }
 }

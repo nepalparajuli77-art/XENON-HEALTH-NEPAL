@@ -7,6 +7,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { sendAppointmentConfirmationEmail } from '../services/gmailNotificationService';
 import { createCalendarAppointmentEvent } from '../services/calendarService';
 import { getCachedAccessToken, googleSignIn } from '../lib/firebase';
+import { api } from '../services/api';
 
 interface BookModalProps {
   doctor: Doctor | null;
@@ -85,14 +86,14 @@ export const BookModal: React.FC<BookModalProps> = ({
       queuedAt: !isOnline ? new Date().toISOString() : undefined
     };
 
-    if (!isOnline) {
+    if (!isOnline || !api.getAuthToken()) {
       queueAppointmentForSync(newApt);
     } else {
-      // Send to server database, or queue if fetch fails
-      fetch('/api/appointments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newApt)
+      // Send to server database with Bearer auth, or queue if request fails
+      api.createAppointment(newApt).then((res) => {
+        if (!res.success) {
+          queueAppointmentForSync(newApt);
+        }
       }).catch((err) => {
         console.warn('Network issue during appointment booking, adding to offline queue:', err);
         queueAppointmentForSync(newApt);
@@ -121,11 +122,9 @@ export const BookModal: React.FC<BookModalProps> = ({
           newApt.google_calendar_event_id = cRes.eventId;
           newApt.google_calendar_link = cRes.htmlLink;
           // Update appointment in database with calendar details
-          fetch('/api/appointments', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(newApt)
-          }).catch(() => {});
+          if (api.getAuthToken()) {
+            api.createAppointment(newApt).catch(() => {});
+          }
         } else {
           console.warn('Google Calendar sync notice:', cRes.error);
         }

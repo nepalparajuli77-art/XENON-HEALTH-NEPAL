@@ -21,6 +21,7 @@ import {
 } from '../services/calendarService';
 import { getCachedAccessToken, googleSignIn } from '../lib/firebase';
 import { triggerHaptic } from '../utils/haptics';
+import { api } from '../services/api';
 
 interface GoogleCalendarViewProps {
   appointments: Appointment[];
@@ -111,11 +112,9 @@ export const GoogleCalendarView: React.FC<GoogleCalendarViewProps> = ({
         }
 
         // Save to backend
-        fetch('/api/appointments', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updatedApt)
-        }).catch(() => {});
+        if (api.getAuthToken()) {
+          api.createAppointment(updatedApt).catch(() => {});
+        }
 
         // Refresh calendar events
         fetchEvents(true);
@@ -149,11 +148,9 @@ export const GoogleCalendarView: React.FC<GoogleCalendarViewProps> = ({
           google_calendar_link: res.htmlLink
         };
         if (onUpdateAppointment) onUpdateAppointment(updatedApt);
-        fetch('/api/appointments', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updatedApt)
-        }).catch(() => {});
+        if (api.getAuthToken()) {
+          api.createAppointment(updatedApt).catch(() => {});
+        }
       }
     }
     setIsLoading(false);

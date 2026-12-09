@@ -15,16 +15,42 @@ export interface EmailSendResult {
   senderEmail?: string;
 }
 
+function escapeHtml(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function stripCrlf(value: string): string {
+  return String(value || '').replace(/[\r\n]+/g, ' ').trim();
+}
+
+function isSafeHttpUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Creates a base64url encoded RFC 2822 email string
  */
 function createRawEmail(to: string, from: string, subject: string, htmlBody: string): string {
-  const utf8Subject = `=?utf-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`;
-  const senderAddress = from && from.includes('@') ? from : 'me';
+  const cleanTo = stripCrlf(to);
+  const cleanFrom = stripCrlf(from);
+  const cleanSubject = stripCrlf(subject);
+  const utf8Subject = `=?utf-8?B?${btoa(unescape(encodeURIComponent(cleanSubject)))}?=`;
+  const senderAddress = cleanFrom && cleanFrom.includes('@') ? cleanFrom : 'me';
   
   const emailLines = [
     `From: "XENON HEALTH Support" <${senderAddress}>`,
-    `To: ${to}`,
+    `To: ${cleanTo}`,
     `Subject: ${utf8Subject}`,
     `MIME-Version: 1.0`,
     `Content-Type: text/html; charset=UTF-8`,
@@ -45,8 +71,18 @@ function createRawEmail(to: string, from: string, subject: string, htmlBody: str
 /**
  * Generates responsive clinical appointment confirmation email HTML
  */
-export function generateAppointmentEmailHtml(appointment: Appointment, patientEmail: string): string {
-  const isVideo = appointment.type?.includes('Video') || appointment.meeting_link;
+export function generateAppointmentEmailHtml(appointment: Appointment, _patientEmail: string): string {
+  const safeLink = isSafeHttpUrl(appointment.meeting_link) ? appointment.meeting_link! : '';
+  const isVideo = Boolean(appointment.type?.includes('Video') || safeLink);
+  const safePatient = escapeHtml(appointment.patient_name || 'Valued Patient');
+  const safeDoctor = escapeHtml(appointment.doctor_name);
+  const safeSpecialty = escapeHtml(appointment.specialty || 'General Practitioner');
+  const safeHospital = escapeHtml(appointment.hospital || 'Accredited Medical Center');
+  const safeDate = escapeHtml(appointment.date);
+  const safeTime = escapeHtml(appointment.time);
+  const safeType = escapeHtml(appointment.type || 'Video Teleconsultation');
+  const safeId = escapeHtml(appointment.id);
+  const escapedLink = escapeHtml(safeLink);
   
   return `
 <!DOCTYPE html>
@@ -87,10 +123,10 @@ export function generateAppointmentEmailHtml(appointment: Appointment, patientEm
           <tr>
             <td style="padding: 30px;">
               <p style="margin: 0 0 18px; font-size: 15px; line-height: 1.6; color: #334155;">
-                Namaste <strong>${appointment.patient_name || 'Valued Patient'}</strong>,
+                Namaste <strong>${safePatient}</strong>,
               </p>
               <p style="margin: 0 0 24px; font-size: 14px; line-height: 1.6; color: #475569;">
-                Your appointment with <strong>Dr. ${appointment.doctor_name}</strong> has been successfully scheduled and verified in the clinical system. Below is your full consultation summary:
+                Your appointment with <strong>Dr. ${safeDoctor}</strong> has been successfully scheduled and verified in the clinical system. Below is your full consultation summary:
               </p>
 
               <!-- Appointment Card -->
@@ -100,41 +136,41 @@ export function generateAppointmentEmailHtml(appointment: Appointment, patientEm
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="8">
                       <tr>
                         <td width="35%" style="font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase;">Doctor</td>
-                        <td style="font-size: 14px; font-weight: 800; color: #0f172a;">Dr. ${appointment.doctor_name}</td>
+                        <td style="font-size: 14px; font-weight: 800; color: #0f172a;">Dr. ${safeDoctor}</td>
                       </tr>
                       <tr>
                         <td style="font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase;">Specialty</td>
-                        <td style="font-size: 13px; font-weight: 600; color: #2563eb;">${appointment.specialty || 'General Practitioner'}</td>
+                        <td style="font-size: 13px; font-weight: 600; color: #2563eb;">${safeSpecialty}</td>
                       </tr>
                       <tr>
                         <td style="font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase;">Hospital / Clinic</td>
-                        <td style="font-size: 13px; font-weight: 600; color: #334155;">${appointment.hospital || 'Accredited Medical Center'}</td>
+                        <td style="font-size: 13px; font-weight: 600; color: #334155;">${safeHospital}</td>
                       </tr>
                       <tr>
                         <td style="font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase;">Date &amp; Time</td>
-                        <td style="font-size: 14px; font-weight: 800; color: #0f172a;">📅 ${appointment.date} at ${appointment.time}</td>
+                        <td style="font-size: 14px; font-weight: 800; color: #0f172a;">📅 ${safeDate} at ${safeTime}</td>
                       </tr>
                       <tr>
                         <td style="font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase;">Consultation Mode</td>
-                        <td style="font-size: 13px; font-weight: 600; color: #0f172a;">${appointment.type || 'Video Teleconsultation'}</td>
+                        <td style="font-size: 13px; font-weight: 600; color: #0f172a;">${safeType}</td>
                       </tr>
                       <tr>
                         <td style="font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase;">Appointment ID</td>
-                        <td style="font-size: 12px; font-family: monospace; color: #64748b;">${appointment.id}</td>
+                        <td style="font-size: 12px; font-family: monospace; color: #64748b;">${safeId}</td>
                       </tr>
                     </table>
                   </td>
                 </tr>
               </table>
 
-              ${isVideo && appointment.meeting_link ? `
+              ${isVideo && escapedLink ? `
               <!-- Teleconsultation Link Button -->
               <div style="text-align: center; margin: 28px 0 24px;">
-                <a href="${appointment.meeting_link}" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 800; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);">
+                <a href="${escapedLink}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 800; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);">
                   🎥 Join Secure Video Room
                 </a>
                 <p style="margin: 10px 0 0; font-size: 11px; color: #64748b;">
-                  Direct link: <a href="${appointment.meeting_link}" style="color: #2563eb; word-break: break-all;">${appointment.meeting_link}</a>
+                  Direct link: <a href="${escapedLink}" style="color: #2563eb; word-break: break-all;">${escapedLink}</a>
                 </p>
               </div>
               ` : ''}

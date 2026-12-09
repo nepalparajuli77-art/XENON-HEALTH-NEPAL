@@ -5,35 +5,45 @@
       "description": "User account profiles, medical practitioner roles, and patient records",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "description": "Unique user or auth UID identifier" },
-        "name": { "type": "string", "description": "Full name of the user or practitioner" },
-        "email": { "type": "string", "format": "email", "description": "Verified email address" },
-        "role": { "type": "string", "enum": ["patient", "doctor", "admin", "paramedic"], "description": "Access control role" },
-        "phone": { "type": "string", "description": "Contact telephone number" },
-        "avatar": { "type": "string", "description": "Profile picture URL" },
-        "district": { "type": "string", "description": "Residential district in Nepal" },
-        "specialty": { "type": "string", "description": "Medical specialty if doctor" },
-        "nmcNumber": { "type": "string", "description": "Nepal Medical Council registration number" },
-        "createdAt": { "type": "string", "description": "ISO timestamp of account creation" },
-        "updatedAt": { "type": "string", "description": "ISO timestamp of profile update" }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Unique user or auth UID identifier" },
+        "name": { "type": "string", "maxLength": 120, "description": "Full name of the user or practitioner" },
+        "email": { "type": "string", "format": "email", "maxLength": 200, "description": "Verified email address" },
+        "role": { "type": "string", "enum": ["patient", "doctor", "developer", "paramedic"], "description": "Access control role" },
+        "phone": { "type": "string", "maxLength": 40, "description": "Contact telephone number" },
+        "avatar": { "type": "string", "maxLength": 500, "description": "Profile picture URL" },
+        "district": { "type": "string", "maxLength": 100, "description": "Residential district in Nepal" },
+        "specialty": { "type": "string", "maxLength": 120, "description": "Medical specialty if doctor" },
+        "nmcNumber": { "type": "string", "maxLength": 40, "description": "Nepal Medical Council registration number" },
+        "createdAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of account creation" },
+        "updatedAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of profile update" }
       },
       "required": ["id", "name", "email", "role"]
+    },
+    "admins": {
+      "title": "AdminMarker",
+      "description": "Server-managed administrator role markers keyed by Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Administrator UID" },
+        "email": { "type": "string", "format": "email", "maxLength": 200, "description": "Administrator verified email" }
+      },
+      "required": ["uid"]
     },
     "appointments": {
       "title": "Appointment",
       "description": "Telemedicine consultation bookings between patients and verified doctors",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "description": "Appointment document identifier" },
-        "patientId": { "type": "string", "description": "User UID of the patient" },
-        "patientName": { "type": "string", "description": "Full name of the patient" },
-        "doctorId": { "type": "string", "description": "User UID of the doctor" },
-        "doctorName": { "type": "string", "description": "Full name of the consulting doctor" },
-        "scheduledTime": { "type": "string", "description": "Scheduled appointment timestamp" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Appointment document identifier" },
+        "patientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "User UID of the patient" },
+        "patientName": { "type": "string", "maxLength": 120, "description": "Full name of the patient" },
+        "doctorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "User UID of the doctor" },
+        "doctorName": { "type": "string", "maxLength": 120, "description": "Full name of the consulting doctor" },
+        "scheduledTime": { "type": "string", "maxLength": 64, "description": "Scheduled appointment timestamp" },
         "status": { "type": "string", "enum": ["scheduled", "in-progress", "completed", "cancelled"], "description": "Appointment status" },
-        "symptoms": { "type": "string", "description": "Patient reported symptoms or notes" },
-        "meetingUrl": { "type": "string", "description": "Video consultation room URL" },
-        "createdAt": { "type": "string", "description": "ISO timestamp of booking" }
+        "symptoms": { "type": "string", "maxLength": 1000, "description": "Patient reported symptoms or notes" },
+        "meetingUrl": { "type": "string", "maxLength": 500, "description": "Video consultation room URL" },
+        "createdAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of booking" }
       },
       "required": ["id", "patientId", "doctorId", "status"]
     },
@@ -42,16 +52,16 @@
       "description": "Digitally signed medical prescriptions issued by NMC licensed practitioners",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "description": "Prescription identifier" },
-        "appointmentId": { "type": "string", "description": "Associated appointment identifier" },
-        "patientId": { "type": "string", "description": "Recipient patient user identifier" },
-        "doctorId": { "type": "string", "description": "Issuing doctor user identifier" },
-        "doctorName": { "type": "string", "description": "Doctor name" },
-        "nmcNumber": { "type": "string", "description": "Nepal Medical Council registration number" },
-        "diagnosis": { "type": "string", "description": "Clinical diagnosis" },
-        "instructions": { "type": "string", "description": "Dosage and intake instructions" },
-        "digitalSignature": { "type": "string", "description": "Cryptographic digital seal" },
-        "issuedAt": { "type": "string", "description": "ISO timestamp of issuance" }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Prescription identifier" },
+        "appointmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Associated appointment identifier" },
+        "patientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Recipient patient user identifier" },
+        "doctorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Issuing doctor user identifier" },
+        "doctorName": { "type": "string", "maxLength": 120, "description": "Doctor name" },
+        "nmcNumber": { "type": "string", "maxLength": 40, "description": "Nepal Medical Council registration number" },
+        "diagnosis": { "type": "string", "maxLength": 1000, "description": "Clinical diagnosis" },
+        "instructions": { "type": "string", "maxLength": 2000, "description": "Dosage and intake instructions" },
+        "digitalSignature": { "type": "string", "maxLength": 512, "description": "Cryptographic digital seal" },
+        "issuedAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of issuance" }
       },
       "required": ["id", "patientId", "doctorId", "diagnosis"]
     },
@@ -60,32 +70,32 @@
       "description": "Medevac rescue and emergency hospital dispatch requests",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "description": "Emergency request identifier" },
-        "userId": { "type": "string", "description": "Requesting user identifier" },
-        "userPhone": { "type": "string", "description": "Caller emergency contact phone" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Emergency request identifier" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Requesting user identifier" },
+        "userPhone": { "type": "string", "maxLength": 40, "description": "Caller emergency contact phone" },
         "lat": { "type": "number", "description": "Geographical latitude" },
         "lng": { "type": "number", "description": "Geographical longitude" },
-        "locationLabel": { "type": "string", "description": "Human readable address or landmark" },
-        "hospitalId": { "type": "string", "description": "Target hospital identifier" },
-        "hospitalName": { "type": "string", "description": "Target hospital name" },
+        "locationLabel": { "type": "string", "maxLength": 300, "description": "Human readable address or landmark" },
+        "hospitalId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Target hospital identifier" },
+        "hospitalName": { "type": "string", "maxLength": 200, "description": "Target hospital name" },
         "status": { "type": "string", "enum": ["pending", "dispatched", "en-route", "resolved"], "description": "Dispatch status" },
-        "createdAt": { "type": "string", "description": "ISO timestamp of request" }
+        "createdAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of request" }
       },
-      "required": ["id", "lat", "lng", "status"]
+      "required": ["id", "userId", "lat", "lng", "status"]
     },
     "audit_logs": {
       "title": "AuditLog",
       "description": "Immutable security and audit trail logs",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "description": "Unique audit log identifier" },
-        "event": { "type": "string", "description": "Security or tamper event type" },
-        "actor": { "type": "string", "description": "Actor identifier or system component" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Unique audit log identifier" },
+        "event": { "type": "string", "maxLength": 120, "description": "Security or audit event type" },
+        "actor": { "type": "string", "maxLength": 128, "description": "Actor identifier or system component" },
         "severity": { "type": "string", "enum": ["info", "warning", "critical"], "description": "Severity level" },
-        "details": { "type": "string", "description": "Event details description" },
-        "timestamp": { "type": "string", "description": "ISO event timestamp" }
+        "details": { "type": "string", "maxLength": 1000, "description": "Event details description" },
+        "timestamp": { "type": "string", "maxLength": 64, "description": "ISO event timestamp" }
       },
-      "required": ["id", "event", "severity", "timestamp"]
+      "required": ["id", "event", "actor", "severity", "timestamp"]
     },
     "vitals_logs": {
       "title": "VitalLogPoint",
@@ -93,14 +103,17 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Unique vital log checkpoint ID" },
-        "userId": { "type": "string", "maxLength": 128, "description": "Owner patient UID" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Owner patient UID" },
         "timestamp": { "type": "string", "maxLength": 64, "description": "ISO timestamp of measurement" },
+        "dateLabel": { "type": "string", "maxLength": 40, "description": "Formatted date label" },
+        "timeLabel": { "type": "string", "maxLength": 40, "description": "Formatted time label" },
         "heartRate": { "type": "number", "description": "Heart rate in BPM (30-220)" },
         "spO2": { "type": "number", "description": "Blood oxygen saturation percentage (50-100)" },
         "systolicBP": { "type": "number", "description": "Systolic blood pressure mmHg" },
         "diastolicBP": { "type": "number", "description": "Diastolic blood pressure mmHg" },
         "bloodGlucose": { "type": "number", "description": "Blood glucose mg/dL" },
         "temperature": { "type": "number", "description": "Body temperature in F" },
+        "weightKg": { "type": "number", "description": "Weight in kilograms" },
         "altitudeMeters": { "type": "number", "description": "Elevation in meters" },
         "source": { "type": "string", "enum": ["manual", "apple_health", "samsung_health"], "description": "Originating health ecosystem" },
         "deviceName": { "type": "string", "maxLength": 120, "description": "Wearable or health app device model" },
@@ -114,7 +127,7 @@
       "type": "object",
       "properties": {
         "ecosystem": { "type": "string", "enum": ["apple_health", "samsung_health"], "description": "Health app identifier" },
-        "userId": { "type": "string", "maxLength": 128, "description": "Owner patient UID" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Owner patient UID" },
         "connected": { "type": "boolean", "description": "Whether ecosystem has synced telemetry" },
         "deviceModel": { "type": "string", "maxLength": 120, "description": "Detected wearable device name" },
         "lastSyncedAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of last sync" },
@@ -129,7 +142,11 @@
   "firestore": {
     "/users/{userId}": {
       "schema": "users",
-      "description": "User account profiles and practitioner credentials"
+      "description": "Owner-restricted user account profiles and practitioner credentials"
+    },
+    "/admins/{uid}": {
+      "schema": "admins",
+      "description": "Server-managed administrator access records"
     },
     "/users/{userId}/vitals_logs/{logId}": {
       "schema": "vitals_logs",
@@ -141,19 +158,19 @@
     },
     "/appointments/{appointmentId}": {
       "schema": "appointments",
-      "description": "Telemedicine consultation bookings"
+      "description": "Participant-scoped telemedicine consultation bookings"
     },
     "/prescriptions/{prescriptionId}": {
       "schema": "prescriptions",
-      "description": "NMC verified digital prescriptions"
+      "description": "NMC verified digital prescriptions scoped to patient and issuing doctor"
     },
     "/emergency_requests/{requestId}": {
       "schema": "emergency_requests",
-      "description": "Emergency medevac and hospital dispatch requests"
+      "description": "Owner-scoped emergency medevac and hospital dispatch requests"
     },
     "/audit_logs/{logId}": {
       "schema": "audit_logs",
-      "description": "Immutable security audit logs"
+      "description": "Immutable admin-readable security audit logs"
     }
   }
 }

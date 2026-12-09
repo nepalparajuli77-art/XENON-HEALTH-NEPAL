@@ -40,8 +40,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 5.0,
     reviews_count: 340,
     languages: ["Nepali", "English", "Hindi"],
-    schedule: "Sun - Thu (09:00 AM - 03:00 PM)",
-    pin: "9801"
+    schedule: "Sun - Thu (09:00 AM - 03:00 PM)"
   },
   {
     id: "doc_002",
@@ -58,8 +57,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 5.0,
     reviews_count: 412,
     languages: ["Nepali", "English", "Tibetan"],
-    schedule: "Mon - Fri (08:30 AM - 02:30 PM)",
-    pin: "8820"
+    schedule: "Mon - Fri (08:30 AM - 02:30 PM)"
   },
   {
     id: "doc_003",
@@ -76,8 +74,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.9,
     reviews_count: 280,
     languages: ["Nepali", "English"],
-    schedule: "Sun, Tue, Thu (08:00 AM - 02:00 PM)",
-    pin: "7730"
+    schedule: "Sun, Tue, Thu (08:00 AM - 02:00 PM)"
   },
   {
     id: "doc_004",
@@ -94,8 +91,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.9,
     reviews_count: 265,
     languages: ["Nepali", "English", "Maithili"],
-    schedule: "Sun - Fri (09:00 AM - 04:00 PM)",
-    pin: "6640"
+    schedule: "Sun - Fri (09:00 AM - 04:00 PM)"
   },
   {
     id: "doc_005",
@@ -112,8 +108,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.8,
     reviews_count: 190,
     languages: ["Nepali", "English"],
-    schedule: "Mon - Thu (10:00 AM - 03:00 PM)",
-    pin: "5515"
+    schedule: "Mon - Thu (10:00 AM - 03:00 PM)"
   },
   {
     id: "doc_006",
@@ -130,8 +125,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.9,
     reviews_count: 215,
     languages: ["Nepali", "English", "Newari"],
-    schedule: "Tue, Thu, Sat (11:00 AM - 04:00 PM)",
-    pin: "4411"
+    schedule: "Tue, Thu, Sat (11:00 AM - 04:00 PM)"
   },
   {
     id: "doc_007",
@@ -148,8 +142,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.8,
     reviews_count: 142,
     languages: ["Nepali", "English", "Newari"],
-    schedule: "Mon - Fri (09:00 AM - 03:00 PM)",
-    pin: "3389"
+    schedule: "Mon - Fri (09:00 AM - 03:00 PM)"
   },
   {
     id: "doc_008",
@@ -166,8 +159,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.7,
     reviews_count: 98,
     languages: ["Nepali", "English"],
-    schedule: "Sun, Tue, Thu (11:00 AM - 05:00 PM)",
-    pin: "2221"
+    schedule: "Sun, Tue, Thu (11:00 AM - 05:00 PM)"
   },
   {
     id: "doc_009",
@@ -184,8 +176,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.9,
     reviews_count: 164,
     languages: ["Nepali", "English", "Maithili"],
-    schedule: "Sun - Fri (08:30 AM - 02:30 PM)",
-    pin: "1143"
+    schedule: "Sun - Fri (08:30 AM - 02:30 PM)"
   },
   {
     id: "doc_010",
@@ -202,8 +193,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.9,
     reviews_count: 88,
     languages: ["Nepali", "English"],
-    schedule: "Tue, Wed, Fri (12:00 PM - 06:00 PM)",
-    pin: "3310"
+    schedule: "Tue, Wed, Fri (12:00 PM - 06:00 PM)"
   },
   {
     id: "doc_011",
@@ -220,8 +210,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.7,
     reviews_count: 85,
     languages: ["Nepali", "English", "Newari"],
-    schedule: "Sun - Thu (10:00 AM - 04:00 PM)",
-    pin: "1029"
+    schedule: "Sun - Thu (10:00 AM - 04:00 PM)"
   },
   {
     id: "doc_012",
@@ -238,8 +227,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.6,
     reviews_count: 220,
     languages: ["Nepali", "English", "Hindi"],
-    schedule: "Sun - Fri (09:00 AM - 02:00 PM)",
-    pin: "5542"
+    schedule: "Sun - Fri (09:00 AM - 02:00 PM)"
   },
   {
     id: "doc_013",
@@ -256,8 +244,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.8,
     reviews_count: 95,
     languages: ["Nepali", "English", "Gurung"],
-    schedule: "Mon - Thu (11:00 AM - 05:00 PM)",
-    pin: "7128"
+    schedule: "Mon - Thu (11:00 AM - 05:00 PM)"
   },
   {
     id: "doc_014",
@@ -274,8 +261,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.7,
     reviews_count: 65,
     languages: ["Nepali", "English"],
-    schedule: "Sun, Mon, Wed, Fri (10:00 AM - 04:00 PM)",
-    pin: "4921"
+    schedule: "Sun, Mon, Wed, Fri (10:00 AM - 04:00 PM)"
   },
   {
     id: "doc_015",
@@ -292,8 +278,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.6,
     reviews_count: 79,
     languages: ["Nepali", "English"],
-    schedule: "Sun - Thu (09:30 AM - 03:30 PM)",
-    pin: "1234"
+    schedule: "Sun - Thu (09:30 AM - 03:30 PM)"
   },
   {
     id: "doc_016",
@@ -310,8 +295,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.8,
     reviews_count: 105,
     languages: ["Nepali", "English"],
-    schedule: "Sun - Fri (08:00 AM - 01:00 PM)",
-    pin: "1234"
+    schedule: "Sun - Fri (08:00 AM - 01:00 PM)"
   },
   {
     id: "doc_017",
@@ -328,8 +312,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.9,
     reviews_count: 115,
     languages: ["Nepali", "English", "Bhojpuri"],
-    schedule: "Tue, Thu, Sat (01:00 PM - 06:00 PM)",
-    pin: "1234"
+    schedule: "Tue, Thu, Sat (01:00 PM - 06:00 PM)"
   },
   {
     id: "doc_018",
@@ -346,8 +329,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.9,
     reviews_count: 92,
     languages: ["Nepali", "English", "Hindi"],
-    schedule: "Mon, Wed, Fri (11:00 AM - 05:00 PM)",
-    pin: "1234"
+    schedule: "Mon, Wed, Fri (11:00 AM - 05:00 PM)"
   },
   {
     id: "doc_019",
@@ -364,8 +346,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.8,
     reviews_count: 82,
     languages: ["Nepali", "English"],
-    schedule: "Sun - Fri (09:00 AM - 03:00 PM)",
-    pin: "1234"
+    schedule: "Sun - Fri (09:00 AM - 03:00 PM)"
   },
   {
     id: "doc_020",
@@ -382,8 +363,7 @@ export const INITIAL_DOCTORS: Doctor[] = [
     rating: 4.6,
     reviews_count: 67,
     languages: ["Nepali", "English", "Newari"],
-    schedule: "Sun - Thu (09:00 AM - 02:00 PM)",
-    pin: "1234"
+    schedule: "Sun - Thu (09:00 AM - 02:00 PM)"
   }
 ];
 

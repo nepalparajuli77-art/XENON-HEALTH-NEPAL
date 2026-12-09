@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Send, Building2, Phone, PhoneCall, Bot, UserCheck, ShieldCheck, MessageCircle, Globe, ExternalLink, WifiOff, Clock, Check } from 'lucide-react';
 import { Hospital, ChatMessage, User } from '../types';
 import { isAppOnline, queueMessageForSync } from '../services/syncService';
+import { api } from '../services/api';
 
 interface ChatModalProps {
   hospital: Hospital | null;
@@ -67,13 +68,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       queued_at: !isOnline ? new Date().toISOString() : undefined
     };
 
-    if (!isOnline) {
+    if (!isOnline || !api.getAuthToken()) {
       queueMessageForSync(userMsg);
     } else {
-      fetch('/api/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(userMsg)
+      api.saveMessage(userMsg).then((res) => {
+        if (!res.success) {
+          queueMessageForSync(userMsg);
+        }
       }).catch((err) => {
         console.warn('Network issue during message send, adding to offline queue:', err);
         queueMessageForSync(userMsg);

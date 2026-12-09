@@ -17,6 +17,16 @@ import {
   normalizeChangefreq,
   normalizePriority
 } from './server/sitemapGenerator';
+import {
+  issueSessionToken,
+  verifySessionToken,
+  revokeSessionToken,
+  extractBearerToken,
+  requireAuth,
+  requireRoles,
+  type AuthenticatedRequest,
+  type SessionPayload
+} from './src/middleware/auth';
 import type { SitemapConfigState, SitemapCustomRoute } from './src/types';
 
 dotenv.config();
@@ -497,6 +507,7 @@ export interface ServerUser {
   password?: string;
   password_hash?: string;
   password_salt?: string;
+  sync_key?: string;
   blood_group?: string;
   age?: number;
   gender?: string;
@@ -550,14 +561,20 @@ function hashPassword(password: string, salt?: string): { hash: string; salt: st
   return { hash, salt: userSalt };
 }
 
+function timingSafeSecretCompare(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a).digest();
+  const digestB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
 function verifyPassword(password: string, storedHash?: string, salt?: string): boolean {
-  if (!storedHash) return false;
+  if (!storedHash || !password) return false;
   if (!salt) {
-    return password === storedHash;
+    return timingSafeSecretCompare(password, storedHash);
   }
   const { hash } = hashPassword(password, salt);
   try {
-    return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(storedHash));
+    return crypto.timingSafeEqual(Buffer.from(hash, 'utf8'), Buffer.from(storedHash, 'utf8'));
   } catch {
     return false;
   }
@@ -568,6 +585,56 @@ const HMAC_KEY = process.env.HMAC_SECRET || crypto.randomBytes(32).toString('hex
 function generateIntegritySeal(data: any): string {
   const str = typeof data === 'string' ? data : JSON.stringify(data);
   return crypto.createHmac('sha256', HMAC_KEY).update(str).digest('hex');
+}
+
+interface PasswordResetEntry {
+  otpHash: string;
+  salt: string;
+  userId: string;
+  username: string;
+  expiresAt: number;
+  attempts: number;
+}
+const passwordResetStore = new Map<string, PasswordResetEntry>();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of passwordResetStore.entries()) {
+    if (now > v.expiresAt) {
+      passwordResetStore.delete(k);
+    }
+  }
+}, 60 * 1000);
+
+function sanitizePublicUser(u: ServerUser) {
+  const {
+    password: _p,
+    password_hash: _ph,
+    password_salt: _ps,
+    integrity_seal: _is,
+    sync_key: _sk,
+    ...safeUser
+  } = u;
+  return safeUser;
+}
+
+function sanitizePublicDoctor(d: any) {
+  if (!d || typeof d !== 'object') return d;
+  const { pin: _p, pin_hash: _ph, pin_salt: _ps, ...safeDoc } = d;
+  return {
+    ...safeDoc,
+    pinConfigured: Boolean(d.pin_hash)
+  };
+}
+
+function stripHeaderCrlf(value: unknown): string {
+  return String(value || '').replace(/[\r\n]+/g, ' ').trim();
+}
+
+function isValidEmailAddress(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  if (/[\r\n]/.test(value)) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 const INITIAL_SERVER_USERS: ServerUser[] = [
@@ -680,18 +747,70 @@ function saveDatabase(db: DatabaseSchema) {
 // In-memory cache backed by ACID atomic file persistence
 let serverDb: DatabaseSchema = loadDatabase();
 
-// Make sure initial users have salted password hashes and integrity seals
+// Make sure initial users/doctors scrub any legacy plaintext credentials and keep integrity seals
 serverDb.users.forEach(u => {
   if (!u.password_salt && u.password) {
     const { hash, salt } = hashPassword(u.password);
     u.password_hash = hash;
     u.password_salt = salt;
+    delete u.password;
   }
   if (!u.integrity_seal) {
     u.integrity_seal = generateIntegritySeal(u);
   }
 });
+if (Array.isArray(serverDb.doctors)) {
+  serverDb.doctors.forEach((d: any) => {
+    if (d && d.pin && !d.pin_hash) {
+      const { hash, salt } = hashPassword(String(d.pin));
+      d.pin_hash = hash;
+      d.pin_salt = salt;
+      delete d.pin;
+    } else if (d && 'pin' in d) {
+      delete d.pin;
+    }
+  });
+}
 saveDatabase(serverDb);
+
+function getAllDoctorsMerged(): any[] {
+  const dbDocs = Array.isArray(serverDb.doctors) ? serverDb.doctors : [];
+  const merged = new Map<string, any>();
+  for (const d of INITIAL_DOCTORS) {
+    merged.set(d.id, { ...d });
+  }
+  for (const d of dbDocs) {
+    if (!d || !d.id) continue;
+    const base = merged.get(d.id) || {};
+    merged.set(d.id, { ...base, ...d });
+  }
+  return Array.from(merged.values());
+}
+
+function resolveUserIdentityMatch(session: SessionPayload, targetId: string): boolean {
+  if (session.role === 'developer') return true;
+  const cleanTarget = String(targetId || '').trim().toLowerCase();
+  if (!cleanTarget) return false;
+  if (session.sub.toLowerCase() === cleanTarget || session.username.toLowerCase() === cleanTarget) {
+    return true;
+  }
+  const targetUser = serverDb.users.find(
+    (u) => u.id.toLowerCase() === cleanTarget || u.username.toLowerCase() === cleanTarget
+  );
+  return Boolean(targetUser && targetUser.id.toLowerCase() === session.sub.toLowerCase());
+}
+
+function getOrCreateUserSyncKey(userId: string): string | null {
+  const user = serverDb.users.find(
+    (u) => u.id.toLowerCase() === userId.toLowerCase() || u.username.toLowerCase() === userId.toLowerCase()
+  );
+  if (!user) return null;
+  if (!user.sync_key) {
+    user.sync_key = `xsync_${crypto.randomBytes(24).toString('hex')}`;
+    saveDatabase(serverDb);
+  }
+  return user.sync_key;
+}
 
 // Anti-Brute-Force & Lockout Defense (Stops automated dictionary/credential stuffing)
 const MAX_FAILED_ATTEMPTS = 5;
@@ -759,21 +878,146 @@ function logSecurityEvent(ip: string, event: SecurityAuditLog['event'], actor: s
 }
 
 // ----------------------------------------------------------------------------
-// AUTH & USER APIS WITH DATABASE INTEGRATION
+// AUTH & USER APIS WITH SIGNED BEARER SESSIONS & RBAC
 // ----------------------------------------------------------------------------
 
-// Auth: Login Endpoint
-app.post('/api/auth/login', (req, res) => {
+// First-Run Developer Status Check
+app.get('/api/auth/admin-status', (req, res) => {
+  const devUserRecord = serverDb.users.find((u) => u.username === 'developer') || INITIAL_SERVER_USERS[1];
+  const envPasscode = (process.env.DEVELOPER_PASSCODE || '').trim();
+  const hasPasswordHash = Boolean(devUserRecord?.password_hash);
+  res.json({
+    success: true,
+    configured: Boolean(envPasscode) || hasPasswordHash,
+    claimed: hasPasswordHash,
+    envConfigured: Boolean(envPasscode)
+  });
+});
+
+// Atomic First-Run Developer Account Claim (Blocked once claimed or env-configured)
+app.post('/api/auth/claim-admin', rateLimitMiddleware(15, 60000), (req, res) => {
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+
+  let devUser = serverDb.users.find((u) => u.username === 'developer');
+  if (!devUser) {
+    devUser = { ...INITIAL_SERVER_USERS[1] };
+    serverDb.users.push(devUser);
+  }
+
+  if (devUser.password_hash || devUser.password) {
+    return res.status(403).json({
+      success: false,
+      error: 'Developer account is already configured. Please sign in with your credentials.'
+    });
+  }
+
+  const newPassword = String(req.body?.password || '').trim();
+  if (newPassword.length < 8) {
+    return res.status(400).json({
+      success: false,
+      error: 'Developer password must be at least 8 characters long.'
+    });
+  }
+
+  const { hash, salt } = hashPassword(newPassword);
+  devUser.password_hash = hash;
+  devUser.password_salt = salt;
+  delete devUser.password;
+  devUser.updated_at = new Date().toISOString();
+  devUser.integrity_seal = generateIntegritySeal(devUser);
+  saveDatabase(serverDb);
+
+  const { token, expiresAt } = issueSessionToken({
+    userId: devUser.id,
+    username: devUser.username,
+    role: 'developer'
+  });
+
+  logSecurityEvent(ip, 'PROFILE_UPDATED', devUser.username, 'info', 'Initial developer passcode claimed.');
+  return res.json({
+    success: true,
+    user: sanitizePublicUser(devUser),
+    token,
+    expiresAt
+  });
+});
+
+// Atomic First-Run Claim for Unconfigured Seeded Patient/Doctor User Accounts
+app.post('/api/auth/claim-account', rateLimitMiddleware(20, 60000), (req, res) => {
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+
+  const cleanId = String(req.body?.identifier || '').trim().toLowerCase();
+  const newPassword = String(req.body?.newPassword || req.body?.password || '').trim();
+
+  if (!cleanId || newPassword.length < 8) {
+    return res.status(400).json({
+      success: false,
+      error: 'Account identifier and a password of at least 8 characters are required.'
+    });
+  }
+
+  const user = serverDb.users.find(
+    (u) =>
+      u.username.toLowerCase() === cleanId ||
+      u.email.toLowerCase() === cleanId ||
+      (cleanId.replace(/[^0-9]/g, '').length >= 7 &&
+        u.phone.replace(/[^0-9]/g, '') === cleanId.replace(/[^0-9]/g, ''))
+  );
+
+  if (!user || user.role === 'developer') {
+    return res.status(404).json({
+      success: false,
+      error: 'Eligible account not found.'
+    });
+  }
+
+  if (user.password_hash || user.password) {
+    return res.status(403).json({
+      success: false,
+      error: 'Account password is already configured. Please sign in normally.'
+    });
+  }
+
+  const { hash, salt } = hashPassword(newPassword);
+  user.password_hash = hash;
+  user.password_salt = salt;
+  delete user.password;
+  user.updated_at = new Date().toISOString();
+  user.integrity_seal = generateIntegritySeal(user);
+  saveDatabase(serverDb);
+
+  const { token, expiresAt } = issueSessionToken({
+    userId: user.id,
+    username: user.username,
+    role: user.role
+  });
+
+  logSecurityEvent(ip, 'PROFILE_UPDATED', user.username, 'info', `First-run password configured for ${user.username}.`);
+  return res.json({
+    success: true,
+    user: sanitizePublicUser(user),
+    token,
+    expiresAt
+  });
+});
+
+// Auth: Login Endpoint (Requires verified password; zero blank-password bypass)
+app.post('/api/auth/login', rateLimitMiddleware(30, 60000), (req, res) => {
   const { identifier, password } = req.body;
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
 
-  if (!identifier || !password) {
+  if (!identifier || !password || typeof identifier !== 'string' || typeof password !== 'string') {
     return res.status(400).json({ error: 'Identifier and password are required' });
   }
 
-  const cleanId = String(identifier).trim().toLowerCase();
-  const cleanPwd = String(password).trim();
+  const cleanId = identifier.trim().toLowerCase();
+  const cleanPwd = password.trim();
+  if (!cleanId || !cleanPwd) {
+    return res.status(400).json({ error: 'Identifier and password are required' });
+  }
 
   // Check Brute Force Lockout
   const lockout = checkBruteForceLockout(cleanId, ip);
@@ -785,50 +1029,90 @@ app.post('/api/auth/login', (req, res) => {
     });
   }
 
-  // Developer Fast Access with strict password match
-  const devUserRecord = serverDb.users.find(u => u.username === 'developer') || INITIAL_SERVER_USERS[1];
-  if (
-    (cleanId === 'developer' ||
-      cleanId === 'dev' ||
-      cleanId === 'developer@xenonhealth.org.np' ||
-      cleanId === 'dev@xenonhealth.org.np' ||
-      cleanId === 'developer_access') &&
-    (!devUserRecord.password_hash || verifyPassword(cleanPwd, devUserRecord.password_hash, devUserRecord.password_salt))
-  ) {
-    clearFailedLogin(cleanId, ip);
-    logSecurityEvent(ip, 'LOGIN_SUCCESS', 'developer', 'info', 'Developer administrative session authenticated.');
-    let devUser = serverDb.users.find(u => u.username === 'developer');
+  // Developer Authentication: verify against DEVELOPER_PASSCODE env or claimed password hash
+  const isDevAlias =
+    cleanId === 'developer' ||
+    cleanId === 'dev' ||
+    cleanId === 'developer@xenonhealth.org.np' ||
+    cleanId === 'dev@xenonhealth.org.np' ||
+    cleanId === 'developer_access';
+
+  if (isDevAlias) {
+    let devUser = serverDb.users.find((u) => u.username === 'developer');
     if (!devUser) {
-      devUser = INITIAL_SERVER_USERS[1];
+      devUser = { ...INITIAL_SERVER_USERS[1] };
       serverDb.users.push(devUser);
       saveDatabase(serverDb);
     }
-    const { password: _, password_hash: __, password_salt: ___, ...safeUser } = devUser;
-    return res.json({ success: true, user: safeUser });
+
+    const envPasscode = (process.env.DEVELOPER_PASSCODE || '').trim();
+    const hasConfiguredCredential = Boolean(envPasscode) || Boolean(devUser.password_hash);
+    if (!hasConfiguredCredential) {
+      return res.status(401).json({
+        success: false,
+        error: 'Developer account is not configured yet. Set an administrator password first.',
+        requiresAdminClaim: true
+      });
+    }
+
+    const envMatches = envPasscode ? timingSafeSecretCompare(cleanPwd, envPasscode) : false;
+    const hashMatches =
+      devUser.password_hash && devUser.password_salt
+        ? verifyPassword(cleanPwd, devUser.password_hash, devUser.password_salt)
+        : false;
+
+    if (!envMatches && !hashMatches) {
+      const attempt = recordFailedLogin(cleanId, ip);
+      return res.status(401).json({
+        success: false,
+        error: attempt.locked
+          ? `Account locked due to 5 failed attempts. Please wait ${attempt.remainingSec}s.`
+          : `Invalid developer credentials. ${attempt.attemptsLeft} attempts remaining.`,
+        attemptsLeft: attempt.attemptsLeft,
+        locked: attempt.locked
+      });
+    }
+
+    clearFailedLogin(cleanId, ip);
+    logSecurityEvent(ip, 'LOGIN_SUCCESS', 'developer', 'info', 'Developer administrative session authenticated.');
+    const { token, expiresAt } = issueSessionToken({
+      userId: devUser.id,
+      username: devUser.username,
+      role: 'developer'
+    });
+    return res.json({ success: true, user: sanitizePublicUser(devUser), token, expiresAt });
   }
 
   // User Lookup across username, email, phone
+  const cleanDigits = cleanId.replace(/[^0-9]/g, '');
   const user = serverDb.users.find(
-    u =>
+    (u) =>
       u.username.toLowerCase() === cleanId ||
       u.email.toLowerCase() === cleanId ||
-      u.phone.replace(/[^0-9]/g, '') === cleanId.replace(/[^0-9]/g, '')
+      (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits)
   );
 
   if (!user) {
     const attempt = recordFailedLogin(cleanId, ip);
     return res.status(401).json({
-      error: 'Account not found. Please verify your credentials or register a new account.',
+      error: 'Invalid username or password.',
       attemptsLeft: attempt.attemptsLeft,
       locked: attempt.locked
     });
   }
 
-  // Password verification: checks salted hash or password
+  if (!user.password_hash && !user.password) {
+    return res.status(401).json({
+      success: false,
+      error: 'First-time sign-in requires setting a password for this account.',
+      requiresAccountClaim: true,
+      username: user.username
+    });
+  }
+
   const isValid =
     (user.password_hash && user.password_salt && verifyPassword(cleanPwd, user.password_hash, user.password_salt)) ||
-    (user.password && verifyPassword(cleanPwd, user.password)) ||
-    (!user.password_hash && !user.password);
+    (user.password && verifyPassword(cleanPwd, user.password));
 
   if (!isValid) {
     const attempt = recordFailedLogin(cleanId, ip);
@@ -841,7 +1125,7 @@ app.post('/api/auth/login', (req, res) => {
     });
   }
 
-  // Successful login: clear lockout count & upgrade password to salted hash if missing
+  // Successful login: clear lockout count & upgrade legacy password to salted hash
   clearFailedLogin(cleanId, ip);
   logSecurityEvent(ip, 'LOGIN_SUCCESS', user.username, 'info', `User ${user.full_name} (${user.role}) logged in successfully.`);
 
@@ -853,37 +1137,362 @@ app.post('/api/auth/login', (req, res) => {
     saveDatabase(serverDb);
   }
 
-  const { password: _, password_hash: __, password_salt: ___, ...safeUser } = user;
-  return res.json({ success: true, user: safeUser });
+  const { token, expiresAt } = issueSessionToken({
+    userId: user.id,
+    username: user.username,
+    role: user.role
+  });
+
+  return res.json({ success: true, user: sanitizePublicUser(user), token, expiresAt });
 });
 
-// Auth: Reset Password Endpoint (Directly clears failed attempts upon OTP verification)
-app.post('/api/auth/reset-password', (req, res) => {
-  const { identifier, newPassword } = req.body;
+// Doctor Portal First-Time PIN Claim (only when doctor has no pin_hash yet)
+app.post('/api/auth/doctor-claim-pin', rateLimitMiddleware(20, 60000), (req, res) => {
+  const { doctorId, newPin } = req.body || {};
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
 
-  if (!identifier || !newPassword) {
-    return res.status(400).json({ error: 'Identifier and new password are required' });
+  const cleanDocId = String(doctorId || '').trim();
+  const cleanPin = String(newPin || '').trim();
+  if (!cleanDocId || cleanPin.length < 4 || cleanPin.length > 16) {
+    return res.status(400).json({ success: false, error: 'Doctor ID and a 4–16 character PIN are required.' });
   }
 
-  if (newPassword.length < 6) {
-    return res.status(400).json({ error: 'New password must be at least 6 characters' });
+  const mergedDocs = getAllDoctorsMerged();
+  const targetDoc = mergedDocs.find((d) => d.id === cleanDocId);
+  if (!targetDoc) {
+    return res.status(404).json({ success: false, error: 'Doctor record not found.' });
+  }
+  if (targetDoc.pin_hash) {
+    return res.status(403).json({ success: false, error: 'Doctor PIN is already configured. Please enter your PIN.' });
   }
 
-  const cleanId = String(identifier).trim().toLowerCase();
+  const { hash, salt } = hashPassword(cleanPin);
+  if (!Array.isArray(serverDb.doctors)) serverDb.doctors = [];
+  const existingIdx = serverDb.doctors.findIndex((d) => d.id === cleanDocId);
+  const updatedDoc = {
+    ...targetDoc,
+    pin_hash: hash,
+    pin_salt: salt,
+    updated_at: new Date().toISOString()
+  };
+  delete updatedDoc.pin;
+  if (existingIdx >= 0) serverDb.doctors[existingIdx] = updatedDoc;
+  else serverDb.doctors.push(updatedDoc);
+  saveDatabase(serverDb);
+
+  const docUsername = targetDoc.name.toLowerCase().replace(/[^a-z0-9]/g, '_');
+  const docUserId = `usr_${targetDoc.id}`;
+  const docUser: ServerUser = {
+    id: docUserId,
+    username: docUsername,
+    role: 'doctor',
+    full_name: targetDoc.name,
+    email: `${targetDoc.name.toLowerCase().replace(/[^a-z0-9]/g, '.')}@xenonhealth.org.np`,
+    phone: '+977-9801234567',
+    nmc_number: targetDoc.nmc_number,
+    specialty: targetDoc.specialty,
+    hospital: targetDoc.hospital
+  };
+
+  const { token, expiresAt } = issueSessionToken({
+    userId: docUser.id,
+    username: docUser.username,
+    role: 'doctor',
+    doctorId: targetDoc.id
+  });
+
+  logSecurityEvent(ip, 'PROFILE_UPDATED', docUsername, 'info', `Doctor portal PIN configured for ${targetDoc.name} (${targetDoc.id}).`);
+  return res.json({
+    success: true,
+    user: docUser,
+    doctor: sanitizePublicDoctor(updatedDoc),
+    token,
+    expiresAt
+  });
+});
+
+// Doctor Portal PIN Login (Issues signed doctor Bearer token)
+app.post('/api/auth/doctor-login', rateLimitMiddleware(25, 60000), (req, res) => {
+  const { doctorId, pin } = req.body || {};
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+
+  const cleanDocId = String(doctorId || '').trim();
+  const cleanPin = String(pin || '').trim();
+  if (!cleanDocId || !cleanPin) {
+    return res.status(400).json({ success: false, error: 'Doctor ID and PIN are required.' });
+  }
+
+  const lockKey = `doctor:${cleanDocId}`;
+  const lockout = checkBruteForceLockout(lockKey, ip);
+  if (lockout.locked) {
+    return res.status(429).json({
+      success: false,
+      error: `Security Lockout Active. Try again in ${lockout.remainingSec}s.`,
+      retryAfterSec: lockout.remainingSec
+    });
+  }
+
+  const mergedDocs = getAllDoctorsMerged();
+  const targetDoc = mergedDocs.find((d) => d.id === cleanDocId);
+  if (!targetDoc) {
+    return res.status(404).json({ success: false, error: 'Doctor profile not found.' });
+  }
+
+  if (!targetDoc.pin_hash || !targetDoc.pin_salt) {
+    return res.status(401).json({
+      success: false,
+      error: 'Doctor portal PIN is not configured yet. Please complete first-time PIN setup.',
+      requiresPinClaim: true
+    });
+  }
+
+  const pinMatches = verifyPassword(cleanPin, targetDoc.pin_hash, targetDoc.pin_salt);
+  if (!pinMatches) {
+    const attempt = recordFailedLogin(lockKey, ip);
+    return res.status(401).json({
+      success: false,
+      error: attempt.locked
+        ? `Doctor portal locked after 5 failed PIN attempts. Wait ${attempt.remainingSec}s.`
+        : `Incorrect PIN for ${targetDoc.name}. Attempts remaining: ${attempt.attemptsLeft}.`,
+      attemptsLeft: attempt.attemptsLeft,
+      locked: attempt.locked
+    });
+  }
+
+  clearFailedLogin(lockKey, ip);
+  const docUsername = targetDoc.name.toLowerCase().replace(/[^a-z0-9]/g, '_');
+  const docUser: ServerUser = {
+    id: `usr_${targetDoc.id}`,
+    username: docUsername,
+    role: 'doctor',
+    full_name: targetDoc.name,
+    email: `${targetDoc.name.toLowerCase().replace(/[^a-z0-9]/g, '.')}@xenonhealth.org.np`,
+    phone: '+977-9801234567',
+    nmc_number: targetDoc.nmc_number,
+    specialty: targetDoc.specialty,
+    hospital: targetDoc.hospital
+  };
+
+  const { token, expiresAt } = issueSessionToken({
+    userId: docUser.id,
+    username: docUser.username,
+    role: 'doctor',
+    doctorId: targetDoc.id
+  });
+
+  logSecurityEvent(ip, 'LOGIN_SUCCESS', docUsername, 'info', `Doctor portal authenticated (${targetDoc.nmc_number}).`);
+  return res.json({
+    success: true,
+    user: docUser,
+    doctor: sanitizePublicDoctor(targetDoc),
+    token,
+    expiresAt
+  });
+});
+
+// Doctor PIN Reset (Requires Developer session OR current valid Doctor session for self)
+app.post('/api/auth/doctor-reset-pin', requireAuth, (req: AuthenticatedRequest, res) => {
+  const { doctorId, newPin } = req.body || {};
+  const cleanDocId = String(doctorId || '').trim();
+  const cleanPin = String(newPin || '').trim();
+  if (!cleanDocId || cleanPin.length < 4 || cleanPin.length > 16) {
+    return res.status(400).json({ success: false, error: 'Valid doctor ID and 4–16 character PIN are required.' });
+  }
+
+  const isDev = req.session?.role === 'developer';
+  const isSelfDoctor = req.session?.role === 'doctor' && req.session?.doctorId === cleanDocId;
+  if (!isDev && !isSelfDoctor) {
+    return res.status(403).json({ success: false, error: 'Forbidden: only the doctor or an administrator can reset this PIN.' });
+  }
+
+  const mergedDocs = getAllDoctorsMerged();
+  const targetDoc = mergedDocs.find((d) => d.id === cleanDocId);
+  if (!targetDoc) {
+    return res.status(404).json({ success: false, error: 'Doctor profile not found.' });
+  }
+
+  const { hash, salt } = hashPassword(cleanPin);
+  if (!Array.isArray(serverDb.doctors)) serverDb.doctors = [];
+  const existingIdx = serverDb.doctors.findIndex((d) => d.id === cleanDocId);
+  const updatedDoc = { ...targetDoc, pin_hash: hash, pin_salt: salt, updated_at: new Date().toISOString() };
+  delete updatedDoc.pin;
+  if (existingIdx >= 0) serverDb.doctors[existingIdx] = updatedDoc;
+  else serverDb.doctors.push(updatedDoc);
+  saveDatabase(serverDb);
+
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+  logSecurityEvent(ip, 'PASSWORD_RESET', req.session?.username || 'system', 'info', `Doctor PIN updated for ${targetDoc.name} (${cleanDocId}).`);
+
+  return res.json({ success: true, doctor: sanitizePublicDoctor(updatedDoc) });
+});
+
+// Logout Endpoint (Revokes current Bearer token in memory)
+app.post('/api/auth/logout', (req, res) => {
+  const token = extractBearerToken(req);
+  if (token) {
+    revokeSessionToken(token);
+  }
+  return res.json({ success: true, message: 'Signed out and session token revoked.' });
+});
+
+// Request Password Reset OTP (Issues server-stored single-use OTP & emails via Gmail OAuth token if provided)
+app.post('/api/auth/request-reset', rateLimitMiddleware(10, 60000), async (req, res) => {
+  const { identifier, googleAccessToken } = req.body || {};
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+
+  if (!identifier || typeof identifier !== 'string') {
+    return res.status(400).json({ success: false, error: 'Account identifier or email is required.' });
+  }
+
+  const cleanId = identifier.trim().toLowerCase();
+  const cleanDigits = cleanId.replace(/[^0-9]/g, '');
   const user = serverDb.users.find(
-    u =>
+    (u) =>
       u.username.toLowerCase() === cleanId ||
       u.email.toLowerCase() === cleanId ||
-      u.phone.replace(/[^0-9]/g, '') === cleanId.replace(/[^0-9]/g, '')
+      (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits)
   );
 
   if (!user) {
-    return res.status(404).json({ error: 'User account not found in database' });
+    return res.status(404).json({ success: false, error: 'Account not found in database.' });
   }
 
-  const { hash, salt } = hashPassword(newPassword);
+  if (!user.email || !isValidEmailAddress(user.email)) {
+    return res.status(400).json({ success: false, error: 'No verified recovery email is linked to this account.' });
+  }
+
+  const otp = crypto.randomInt(100000, 999999).toString();
+  const { hash, salt } = hashPassword(otp);
+  passwordResetStore.set(user.id, {
+    otpHash: hash,
+    salt,
+    userId: user.id,
+    username: user.username,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    attempts: 0
+  });
+
+  if (typeof googleAccessToken === 'string' && googleAccessToken.trim().length > 10) {
+    try {
+      const safeRecipient = stripHeaderCrlf(user.email);
+      const safeName = escapeHtmlAttr(user.full_name || 'Patient');
+      const subject = `Xenon Health Recovery Code`;
+      const emailLines = [
+        'From: "XENON HEALTH Security" <me>',
+        `To: ${safeRecipient}`,
+        `Subject: =?utf-8?B?${Buffer.from(subject).toString('base64')}?=`,
+        'MIME-Version: 1.0',
+        'Content-Type: text/html; charset=UTF-8',
+        '',
+        `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;"><h2 style="margin:0 0 12px;color:#0f172a;">Account Recovery Verification</h2><p style="color:#475569;">Hello ${safeName}, use this one-time 6-digit verification code to reset your XENON HEALTH password. It expires in 10 minutes.</p><div style="margin:20px 0;padding:16px;background:#f1f5f9;border-radius:12px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#0f172a;">${otp}</div><p style="font-size:12px;color:#64748b;">If you did not request this reset, ignore this message.</p></div>`
+      ];
+      const raw = Buffer.from(emailLines.join('\r\n'))
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+
+      const gmailRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${googleAccessToken.trim()}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ raw })
+      });
+
+      if (!gmailRes.ok) {
+        return res.status(502).json({
+          success: false,
+          error: 'Could not dispatch OTP via Gmail API. Reconnect your Google account and retry.'
+        });
+      }
+      logSecurityEvent(ip, 'PASSWORD_RESET', user.username, 'info', `Password reset OTP dispatched to ${safeRecipient}.`);
+      return res.json({
+        success: true,
+        sentTo: safeRecipient,
+        message: '6-digit verification code sent to your Gmail inbox.'
+      });
+    } catch {
+      return res.status(502).json({
+        success: false,
+        error: 'Failed to contact Gmail API for OTP delivery.'
+      });
+    }
+  }
+
+  return res.status(400).json({
+    success: false,
+    error: 'Google Workspace Gmail authorization is required to deliver the recovery OTP to your inbox.'
+  });
+});
+
+// Auth: Verified OTP Password Reset Endpoint (Rejects unverified requests)
+app.post('/api/auth/reset-password', rateLimitMiddleware(15, 60000), (req, res) => {
+  const { identifier, otp, newPassword } = req.body || {};
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+
+  if (!identifier || !otp || !newPassword) {
+    return res.status(400).json({
+      success: false,
+      error: 'Account identifier, 6-digit verification code, and new password are required.'
+    });
+  }
+
+  if (String(newPassword).trim().length < 8) {
+    return res.status(400).json({
+      success: false,
+      error: 'New password must be at least 8 characters long.'
+    });
+  }
+
+  const cleanId = String(identifier).trim().toLowerCase();
+  const cleanDigits = cleanId.replace(/[^0-9]/g, '');
+  const user = serverDb.users.find(
+    (u) =>
+      u.username.toLowerCase() === cleanId ||
+      u.email.toLowerCase() === cleanId ||
+      (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits)
+  );
+
+  if (!user) {
+    return res.status(404).json({ success: false, error: 'User account not found in database.' });
+  }
+
+  const pending = passwordResetStore.get(user.id);
+  if (!pending || Date.now() > pending.expiresAt) {
+    passwordResetStore.delete(user.id);
+    return res.status(401).json({
+      success: false,
+      error: 'Verification code is missing or expired. Request a new code first.'
+    });
+  }
+
+  pending.attempts += 1;
+  if (pending.attempts > 5) {
+    passwordResetStore.delete(user.id);
+    return res.status(429).json({
+      success: false,
+      error: 'Too many invalid verification attempts. Please request a fresh code.'
+    });
+  }
+
+  const otpValid = verifyPassword(String(otp).trim(), pending.otpHash, pending.salt);
+  if (!otpValid) {
+    return res.status(401).json({
+      success: false,
+      error: 'Invalid verification code.'
+    });
+  }
+
+  passwordResetStore.delete(user.id);
+
+  const { hash, salt } = hashPassword(String(newPassword).trim());
   user.password_hash = hash;
   user.password_salt = salt;
   delete user.password;
@@ -895,257 +1504,337 @@ app.post('/api/auth/reset-password', (req, res) => {
   clearFailedLogin(user.username, ip);
   if (user.email) clearFailedLogin(user.email, ip);
 
-  logSecurityEvent(ip, 'PASSWORD_RESET', user.username, 'info', `Password successfully reset via verified OTP for ${user.full_name} (${user.id}).`);
+  logSecurityEvent(ip, 'PASSWORD_RESET', user.username, 'info', `Password reset via verified OTP for ${user.full_name} (${user.id}).`);
 
-  const { password: _, password_hash: __, password_salt: ___, ...safeUser } = user;
-  res.json({ success: true, user: safeUser, message: 'Password reset successfully' });
+  const { token, expiresAt } = issueSessionToken({
+    userId: user.id,
+    username: user.username,
+    role: user.role
+  });
+
+  return res.json({
+    success: true,
+    user: sanitizePublicUser(user),
+    token,
+    expiresAt,
+    message: 'Password reset successfully'
+  });
 });
 
-// Auth: Send Google-Style Security Alert Email Endpoint
-app.post('/api/auth/send-security-email', async (req, res) => {
+// Auth: Send Security Alert Email Endpoint (Authenticated + Safe Server HTML Template)
+app.post('/api/auth/send-security-email', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
-    const { toEmail, fullName, subject, htmlBody } = req.body;
+    const { toEmail, fullName, actionType, googleAccessToken } = req.body || {};
     const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
     const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
 
-    if (!toEmail || typeof toEmail !== 'string' || !toEmail.includes('@')) {
-      return res.status(400).json({ error: 'Valid recipient email address is required' });
+    if (!isValidEmailAddress(toEmail)) {
+      return res.status(400).json({ success: false, error: 'Valid recipient email address is required' });
     }
+
+    const safeTo = stripHeaderCrlf(toEmail);
+    const safeName = escapeHtmlAttr(String(fullName || req.session?.username || safeTo).slice(0, 120));
+    const safeAction = actionType === 'register' ? 'New Account Registration' : 'Account Sign-In';
+    const subject = stripHeaderCrlf(`Security Alert: ${safeAction} on XENON HEALTH`);
 
     logSecurityEvent(
       ip,
       'PROFILE_UPDATED',
-      fullName || toEmail,
+      req.session?.username || safeTo,
       'info',
-      `Google-style security alert email dispatched to ${toEmail}.`
+      `Security alert email recorded for ${safeTo}.`
     );
 
-    // If Google OAuth bearer token is passed in header, attempt direct Gmail send
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.replace('Bearer ', '').trim();
-      if (token) {
-        try {
-          const emailLines = [
-            'From: "XENON HEALTH Support" <me>',
-            `To: ${toEmail}`,
-            `Subject: =?utf-8?B?${Buffer.from(subject || 'Security Alert: Xenon Health').toString('base64')}?=`,
-            'MIME-Version: 1.0',
-            'Content-Type: text/html; charset=UTF-8',
-            '',
-            htmlBody || `<p>New sign-in or account registration detected for ${fullName || toEmail}.</p>`
-          ];
-          const raw = Buffer.from(emailLines.join('\r\n'))
-            .toString('base64')
-            .replace(/\+/g, '-')
-            .replace(/\//g, '_')
-            .replace(/=+$/, '');
+    const gToken =
+      (typeof googleAccessToken === 'string' && googleAccessToken.trim()) ||
+      (typeof req.headers['x-google-access-token'] === 'string' && req.headers['x-google-access-token'].trim()) ||
+      null;
 
-          const gmailRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${token}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ raw })
-          });
+    if (gToken) {
+      try {
+        const htmlBody = `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;"><h2 style="margin:0 0 12px;color:#0f172a;">XENON HEALTH Security Alert</h2><p style="color:#334155;">Hello ${safeName},</p><p style="color:#475569;">A <strong>${escapeHtmlAttr(safeAction)}</strong> event was detected on your XENON HEALTH account at ${escapeHtmlAttr(new Date().toISOString())}.</p><p style="font-size:12px;color:#64748b;">If this was not you, sign out and update your password immediately.</p></div>`;
+        const emailLines = [
+          'From: "XENON HEALTH Support" <me>',
+          `To: ${safeTo}`,
+          `Subject: =?utf-8?B?${Buffer.from(subject).toString('base64')}?=`,
+          'MIME-Version: 1.0',
+          'Content-Type: text/html; charset=UTF-8',
+          '',
+          htmlBody
+        ];
+        const raw = Buffer.from(emailLines.join('\r\n'))
+          .toString('base64')
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=+$/, '');
 
-          if (gmailRes.ok) {
-            const gData: any = await gmailRes.json();
-            return res.json({ success: true, messageId: gData.id, sentTo: toEmail });
-          }
-        } catch (gErr) {
-          console.warn('Gmail API direct dispatch notice:', gErr);
+        const gmailRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${gToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ raw })
+        });
+
+        if (gmailRes.ok) {
+          const gData: any = await gmailRes.json();
+          return res.json({ success: true, messageId: gData.id, sentTo: safeTo });
         }
+      } catch (gErr) {
+        console.warn('Gmail API direct dispatch notice:', gErr);
       }
     }
 
     return res.json({
       success: true,
       messageId: `sec_email_${Date.now()}`,
-      sentTo: toEmail,
-      message: `Security alert recorded and dispatched to ${toEmail}`
+      sentTo: safeTo,
+      message: `Security alert recorded for ${safeTo}`
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || 'Server error' });
+    return res.status(500).json({ success: false, error: 'Failed to process security alert email.' });
   }
 });
 
-// Auth: Register Patient Endpoint (Persists to database)
-app.post('/api/auth/register-patient', (req, res) => {
-  const { user } = req.body;
+// Auth: Register Patient Endpoint (Strict Least-Privilege Role + Conflict Reject)
+app.post('/api/auth/register-patient', rateLimitMiddleware(20, 60000), (req, res) => {
+  const user = req.body?.user;
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
 
-  if (!user || !user.full_name) {
-    return res.status(400).json({ error: 'Patient full name is required' });
+  if (!user || !user.full_name || typeof user.full_name !== 'string') {
+    return res.status(400).json({ success: false, error: 'Patient full name is required' });
   }
 
-  const rawPassword = user.password || crypto.randomBytes(8).toString('hex');
+  const rawPassword = typeof user.password === 'string' ? user.password.trim() : '';
+  if (rawPassword.length < 8) {
+    return res.status(400).json({
+      success: false,
+      error: 'Password must be at least 8 characters long.'
+    });
+  }
+
+  const cleanUsername = String(user.username || user.full_name)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9_]/g, '_');
+  const cleanEmail = String(user.email || '').trim().toLowerCase();
+
+  // Strictly reject duplicate username or email instead of overwriting existing accounts
+  const existingConflict = serverDb.users.find(
+    (u) =>
+      u.username.toLowerCase() === cleanUsername ||
+      (cleanEmail && u.email && u.email.toLowerCase() === cleanEmail)
+  );
+  if (existingConflict) {
+    return res.status(409).json({
+      success: false,
+      error: 'An account with this username or email already exists. Please sign in instead.'
+    });
+  }
+
   const { hash, salt } = hashPassword(rawPassword);
 
   const newPatient: ServerUser = {
-    id: user.id || `usr_${Date.now()}`,
-    username: user.username || `pat_${Date.now()}`,
-    role: 'patient',
-    full_name: user.full_name,
-    email: user.email || '',
-    phone: user.phone || '',
+    id: `usr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+    username: cleanUsername || `pat_${Date.now()}`,
+    role: 'patient', // Strictly enforce least-privilege role
+    full_name: user.full_name.trim().slice(0, 120),
+    email: cleanEmail,
+    phone: String(user.phone || '').trim().slice(0, 40),
     password_hash: hash,
     password_salt: salt,
-    age: user.age,
+    age: user.age ? Number(user.age) : undefined,
     gender: user.gender,
     blood_group: user.blood_group,
     district: user.district,
     address: user.address,
-    allergies: user.allergies,
+    allergies: Array.isArray(user.allergies) ? user.allergies : undefined,
     emergency_contact: user.emergency_contact,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString()
   };
 
   newPatient.integrity_seal = generateIntegritySeal(newPatient);
-
-  // Check duplicate username or email
-  const existingIdx = serverDb.users.findIndex(
-    u => u.username.toLowerCase() === newPatient.username.toLowerCase() ||
-         (newPatient.email && u.email.toLowerCase() === newPatient.email.toLowerCase())
-  );
-
-  if (existingIdx >= 0) {
-    serverDb.users[existingIdx] = { ...serverDb.users[existingIdx], ...newPatient };
-  } else {
-    serverDb.users.push(newPatient);
-  }
+  serverDb.users.push(newPatient);
   saveDatabase(serverDb);
 
   logSecurityEvent(ip, 'REGISTRATION', newPatient.username, 'info', `New patient registered: ${newPatient.full_name} (${newPatient.id}).`);
 
-  const { password: _, password_hash: __, password_salt: ___, ...safeUser } = newPatient;
-  res.json({ success: true, user: safeUser, message: 'Patient registered and saved in database' });
+  const { token, expiresAt } = issueSessionToken({
+    userId: newPatient.id,
+    username: newPatient.username,
+    role: 'patient'
+  });
+
+  return res.status(201).json({
+    success: true,
+    user: sanitizePublicUser(newPatient),
+    token,
+    expiresAt,
+    message: 'Patient registered and saved in database'
+  });
 });
 
-// Auth: Register Doctor Endpoint (Persists to database)
-app.post('/api/auth/register-doctor', (req, res) => {
-  const { doctor, user } = req.body;
+// Auth: Register Doctor Endpoint (Restricted to Developer Role)
+app.post('/api/auth/register-doctor', requireAuth, requireRoles(['developer']), (req: AuthenticatedRequest, res) => {
+  const { doctor, user } = req.body || {};
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
 
-  const rawPassword = user?.password || doctor?.pin || crypto.randomBytes(8).toString('hex');
-  const { hash, salt } = hashPassword(rawPassword);
-
-  const docUser: ServerUser = user || {
-    id: `usr_${Date.now()}`,
-    username: `dr_${String(doctor?.name || 'doctor').toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
-    role: 'doctor',
-    full_name: doctor?.name || 'Dr. Specialist',
-    email: doctor?.email || `${Date.now()}@doctor.xenonhealth.org.np`,
-    phone: doctor?.phone || '+977-9800000000',
-    nmc_number: doctor?.nmc_number,
-    specialty: doctor?.specialty,
-    hospital: doctor?.hospital,
-    degrees: doctor?.degrees
-  };
-
-  docUser.password_hash = hash;
-  docUser.password_salt = salt;
-  docUser.created_at = new Date().toISOString();
-  docUser.integrity_seal = generateIntegritySeal(docUser);
-
-  const existingIdx = serverDb.users.findIndex(u => u.id === docUser.id || u.username === docUser.username);
-  if (existingIdx >= 0) {
-    serverDb.users[existingIdx] = docUser;
-  } else {
-    serverDb.users.push(docUser);
+  if (!doctor || !doctor.name) {
+    return res.status(400).json({ success: false, error: 'Doctor profile details are required.' });
   }
 
-  if (doctor) {
-    const existingDocIdx = serverDb.doctors.findIndex((d: any) => d.id === doctor.id || d.nmc_number === doctor.nmc_number);
-    if (existingDocIdx >= 0) {
-      serverDb.doctors[existingDocIdx] = doctor;
-    } else {
-      serverDb.doctors.push(doctor);
-    }
+  const rawPassword = String(user?.password || '').trim();
+  const docUsername = String(
+    user?.username || `dr_${String(doctor.name).toLowerCase().replace(/[^a-z0-9]/g, '_')}`
+  ).toLowerCase();
+  const docEmail = String(user?.email || doctor?.email || `${docUsername}@doctor.xenonhealth.org.np`).toLowerCase();
+
+  const existingUser = serverDb.users.find(
+    (u) => u.username.toLowerCase() === docUsername || (docEmail && u.email.toLowerCase() === docEmail)
+  );
+  if (existingUser) {
+    return res.status(409).json({
+      success: false,
+      error: 'A user account with that username or email already exists.'
+    });
+  }
+
+  const docUser: ServerUser = {
+    id: `usr_doc_${Date.now()}`,
+    username: docUsername,
+    role: 'doctor',
+    full_name: String(doctor.name).trim(),
+    email: docEmail,
+    phone: String(user?.phone || doctor?.phone || '+977-9800000000'),
+    nmc_number: doctor.nmc_number,
+    specialty: doctor.specialty,
+    hospital: doctor.hospital,
+    degrees: doctor.degrees,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+
+  if (rawPassword.length >= 8) {
+    const { hash, salt } = hashPassword(rawPassword);
+    docUser.password_hash = hash;
+    docUser.password_salt = salt;
+  }
+  docUser.integrity_seal = generateIntegritySeal(docUser);
+  serverDb.users.push(docUser);
+
+  const cleanDoc: any = {
+    ...doctor,
+    id: doctor.id || `doc_${Date.now()}`,
+    updated_at: new Date().toISOString()
+  };
+  if (doctor.pin && String(doctor.pin).trim().length >= 4) {
+    const { hash, salt } = hashPassword(String(doctor.pin).trim());
+    cleanDoc.pin_hash = hash;
+    cleanDoc.pin_salt = salt;
+  }
+  delete cleanDoc.pin;
+
+  if (!Array.isArray(serverDb.doctors)) serverDb.doctors = [];
+  const existingDocIdx = serverDb.doctors.findIndex(
+    (d: any) => d.id === cleanDoc.id || (cleanDoc.nmc_number && d.nmc_number === cleanDoc.nmc_number)
+  );
+  if (existingDocIdx >= 0) {
+    serverDb.doctors[existingDocIdx] = cleanDoc;
+  } else {
+    serverDb.doctors.push(cleanDoc);
   }
   saveDatabase(serverDb);
 
-  logSecurityEvent(ip, 'NMC_VERIFICATION', docUser.username, 'info', `Doctor registered with NMC #${doctor?.nmc_number || 'N/A'}: ${docUser.full_name}.`);
+  logSecurityEvent(ip, 'NMC_VERIFICATION', req.session?.username || 'developer', 'info', `Doctor registered with NMC #${cleanDoc.nmc_number || 'N/A'}: ${docUser.full_name}.`);
 
-  const { password: _, password_hash: __, password_salt: ___, ...safeUser } = docUser;
-  res.json({ success: true, user: safeUser, doctor, message: 'Doctor registered and saved in database' });
+  return res.status(201).json({
+    success: true,
+    user: sanitizePublicUser(docUser),
+    doctor: sanitizePublicDoctor(cleanDoc),
+    message: 'Doctor registered and saved in database'
+  });
 });
 
-// Users List Endpoint (From Database)
-app.get('/api/auth/users', (req, res) => {
-  const safeUsers = serverDb.users.map(({ password: _, password_hash: __, password_salt: ___, ...u }) => u);
-  res.json({ users: safeUsers, count: safeUsers.length });
+// Users List Endpoint (Developer Admin Only)
+app.get('/api/auth/users', requireAuth, requireRoles(['developer']), (req, res) => {
+  const safeUsers = serverDb.users.map(sanitizePublicUser);
+  res.json({ success: true, users: safeUsers, count: safeUsers.length });
 });
 
-// Single User Profile Lookup
-app.get('/api/users/:id', (req, res) => {
+// Single User Profile Lookup (Owner or Developer Only)
+app.get('/api/users/:id', requireAuth, (req: AuthenticatedRequest, res) => {
   const { id } = req.params;
-  const user = serverDb.users.find(u => u.id === id || u.username.toLowerCase() === id.toLowerCase());
-  if (!user) {
-    return res.status(404).json({ error: 'User not found in database' });
+  if (!req.session || !resolveUserIdentityMatch(req.session, id)) {
+    return res.status(403).json({ success: false, error: 'Forbidden: access denied to another user profile.' });
   }
-  const { password: _, password_hash: __, password_salt: ___, ...safeUser } = user;
-  res.json({ success: true, user: safeUser });
+  const user = serverDb.users.find((u) => u.id === id || u.username.toLowerCase() === id.toLowerCase());
+  if (!user) {
+    return res.status(404).json({ success: false, error: 'User not found in database' });
+  }
+  return res.json({ success: true, user: sanitizePublicUser(user) });
 });
 
-// User Profile Update Endpoint (SOLVES THE DATA UPDATING PROBLEM PERSISTENTLY)
-app.put('/api/users/:id', (req, res) => {
+// User Profile Update Endpoint (Owner or Developer Only; No Silent User Creation or Self-Privilege Escalation)
+app.put('/api/users/:id', requireAuth, (req: AuthenticatedRequest, res) => {
   const { id } = req.params;
   const updates = req.body;
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
 
-  if (!updates) {
-    return res.status(400).json({ error: 'Update details are required' });
+  if (!req.session || !resolveUserIdentityMatch(req.session, id)) {
+    return res.status(403).json({ success: false, error: 'Forbidden: cannot modify another user profile.' });
   }
 
-  const idx = serverDb.users.findIndex(u => u.id === id || u.username.toLowerCase() === id.toLowerCase());
+  if (!updates || typeof updates !== 'object') {
+    return res.status(400).json({ success: false, error: 'Update details are required' });
+  }
+
+  const idx = serverDb.users.findIndex((u) => u.id === id || u.username.toLowerCase() === id.toLowerCase());
   if (idx < 0) {
-    // If user not in database yet, create them dynamically
-    const newRecord: ServerUser = {
-      id,
-      username: updates.username || id,
-      role: updates.role || 'patient',
-      full_name: updates.full_name || 'Patient',
-      email: updates.email || '',
-      phone: updates.phone || '',
-      blood_group: updates.blood_group,
-      age: updates.age,
-      gender: updates.gender,
-      district: updates.district,
-      address: updates.address,
-      allergies: updates.allergies,
-      emergency_contact: updates.emergency_contact,
-      updated_at: new Date().toISOString()
-    };
-    newRecord.integrity_seal = generateIntegritySeal(newRecord);
-    serverDb.users.push(newRecord);
-    saveDatabase(serverDb);
-    const { password: _, password_hash: __, password_salt: ___, ...safeUser } = newRecord;
-    return res.json({ success: true, user: safeUser, message: 'Profile saved in database' });
+    return res.status(404).json({ success: false, error: 'User profile not found in database.' });
   }
 
   const existing = serverDb.users[idx];
   const updatedUser: ServerUser = {
     ...existing,
-    full_name: updates.full_name !== undefined ? updates.full_name : existing.full_name,
-    email: updates.email !== undefined ? updates.email : existing.email,
-    phone: updates.phone !== undefined ? updates.phone : existing.phone,
+    full_name: updates.full_name !== undefined ? String(updates.full_name).trim().slice(0, 120) : existing.full_name,
+    email: updates.email !== undefined ? String(updates.email).trim().slice(0, 160) : existing.email,
+    phone: updates.phone !== undefined ? String(updates.phone).trim().slice(0, 40) : existing.phone,
     blood_group: updates.blood_group !== undefined ? updates.blood_group : existing.blood_group,
-    age: updates.age !== undefined ? updates.age : existing.age,
+    age: updates.age !== undefined ? Number(updates.age) : existing.age,
     gender: updates.gender !== undefined ? updates.gender : existing.gender,
     district: updates.district !== undefined ? updates.district : existing.district,
     address: updates.address !== undefined ? updates.address : existing.address,
     allergies: updates.allergies !== undefined ? updates.allergies : existing.allergies,
+    emergency_contact: updates.emergency_contact !== undefined ? updates.emergency_contact : existing.emergency_contact,
+    // Never permit client self-escalation of role unless caller is developer
+    role: req.session.role === 'developer' && updates.role ? updates.role : existing.role,
     updated_at: new Date().toISOString()
   };
 
-  if (updates.password && String(updates.password).trim().length >= 6) {
-    const { hash, salt } = hashPassword(String(updates.password).trim());
+  if (updates.password && String(updates.password).trim().length > 0) {
+    const newPwd = String(updates.password).trim();
+    if (newPwd.length < 8) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 8 characters long.' });
+    }
+    if (req.session.role !== 'developer') {
+      const currentPwd = String(updates.currentPassword || '').trim();
+      const validCurrent =
+        existing.password_hash && existing.password_salt
+          ? verifyPassword(currentPwd, existing.password_hash, existing.password_salt)
+          : false;
+      if (!validCurrent) {
+        return res.status(401).json({
+          success: false,
+          error: 'Current password verification is required to change your password.'
+        });
+      }
+    }
+    const { hash, salt } = hashPassword(newPwd);
     updatedUser.password_hash = hash;
     updatedUser.password_salt = salt;
     delete updatedUser.password;
@@ -1157,24 +1846,80 @@ app.put('/api/users/:id', (req, res) => {
   serverDb.users[idx] = updatedUser;
   saveDatabase(serverDb);
 
-  logSecurityEvent(ip, 'PROFILE_UPDATED', updatedUser.username, 'info', `User profile updated for ${updatedUser.full_name} (${updatedUser.id}).`);
+  logSecurityEvent(ip, 'PROFILE_UPDATED', req.session.username, 'info', `User profile updated for ${updatedUser.full_name} (${updatedUser.id}).`);
 
-  const { password: _, password_hash: __, password_salt: ___, ...safeUser } = updatedUser;
-  res.json({ success: true, user: safeUser, message: 'Profile successfully updated in database' });
+  return res.json({ success: true, user: sanitizePublicUser(updatedUser), message: 'Profile successfully updated in database' });
 });
 
 // ----------------------------------------------------------------------------
-// VITALS TELEMETRY DATABASE APIS (PERSISTENT & CRYPTOGRAPHICALLY SEALED)
+// VITALS TELEMETRY DATABASE APIS (AUTH / PER-USER SYNC KEY & INTEGRITY SEALED)
 // ----------------------------------------------------------------------------
 
+// Retrieve per-user shortcut sync key (Owner or Developer Only)
+app.get('/api/vitals/sync-key/:userId', requireAuth, (req: AuthenticatedRequest, res) => {
+  const { userId } = req.params;
+  if (!req.session || !resolveUserIdentityMatch(req.session, userId)) {
+    return res.status(403).json({ success: false, error: 'Forbidden: cannot view another user sync key.' });
+  }
+  const syncKey = getOrCreateUserSyncKey(userId);
+  if (!syncKey) {
+    return res.status(404).json({ success: false, error: 'User not found.' });
+  }
+  return res.json({ success: true, userId, syncKey });
+});
+
+// Rotate per-user shortcut sync key (Owner or Developer Only)
+app.post('/api/vitals/sync-key/:userId/rotate', requireAuth, (req: AuthenticatedRequest, res) => {
+  const { userId } = req.params;
+  if (!req.session || !resolveUserIdentityMatch(req.session, userId)) {
+    return res.status(403).json({ success: false, error: 'Forbidden: cannot rotate another user sync key.' });
+  }
+  const user = serverDb.users.find(
+    (u) => u.id.toLowerCase() === userId.toLowerCase() || u.username.toLowerCase() === userId.toLowerCase()
+  );
+  if (!user) {
+    return res.status(404).json({ success: false, error: 'User not found.' });
+  }
+  user.sync_key = `xsync_${crypto.randomBytes(24).toString('hex')}`;
+  saveDatabase(serverDb);
+  return res.json({ success: true, userId, syncKey: user.sync_key });
+});
+
 // Apple Health (iOS Shortcuts / HealthKit) & Samsung Health (Galaxy Ring / Health Connect) Companion Sync
-app.post('/api/vitals/health-sync', rateLimitMiddleware(60, 60000), (req, res) => {
+app.post('/api/vitals/health-sync', rateLimitMiddleware(60, 60000), (req: AuthenticatedRequest, res) => {
   try {
     const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
     const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
 
     const body = req.body || {};
-    const userId = String(body.userId || body.user_id || 'usr_nepal').trim();
+    const userId = String(body.userId || body.user_id || '').trim();
+    if (!userId) {
+      return res.status(400).json({ success: false, error: 'Target userId is required.' });
+    }
+
+    const token = extractBearerToken(req);
+    const session = verifySessionToken(token);
+    const providedSyncKey = String(req.headers['x-sync-key'] || body.syncKey || '').trim();
+
+    let authorized = false;
+    if (session && resolveUserIdentityMatch(session, userId)) {
+      authorized = true;
+    } else if (providedSyncKey) {
+      const targetUser = serverDb.users.find(
+        (u) => u.id.toLowerCase() === userId.toLowerCase() || u.username.toLowerCase() === userId.toLowerCase()
+      );
+      if (targetUser?.sync_key && timingSafeSecretCompare(providedSyncKey, targetUser.sync_key)) {
+        authorized = true;
+      }
+    }
+
+    if (!authorized) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required. Sign in or provide your valid personal x-sync-key.'
+      });
+    }
+
     const rawSource = String(body.source || body.ecosystem || 'apple_health').toLowerCase();
     const source: 'apple_health' | 'samsung_health' =
       rawSource.includes('samsung') || rawSource.includes('galaxy') || rawSource.includes('health_connect')
@@ -1270,7 +2015,6 @@ app.post('/api/vitals/health-sync', rateLimitMiddleware(60, 60000), (req, res) =
       else serverDb.vitals[userId].push(pt);
     }
 
-    // Keep queue bounded cleanly
     if (serverDb.healthSyncQueue[userId].length > 100) {
       serverDb.healthSyncQueue[userId] = serverDb.healthSyncQueue[userId].slice(-100);
     }
@@ -1305,15 +2049,18 @@ app.post('/api/vitals/health-sync', rateLimitMiddleware(60, 60000), (req, res) =
       connection: connectionRecord
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || 'Health sync error' });
+    return res.status(500).json({ success: false, error: 'Health sync error' });
   }
 });
 
-app.get('/api/vitals/health-sync/:userId', (req, res) => {
+app.get('/api/vitals/health-sync/:userId', requireAuth, (req: AuthenticatedRequest, res) => {
   const { userId } = req.params;
+  if (!req.session || !resolveUserIdentityMatch(req.session, userId)) {
+    return res.status(403).json({ success: false, error: 'Forbidden: access denied to another user health sync telemetry.' });
+  }
   const readings = serverDb.healthSyncQueue?.[userId] || [];
   const connections = serverDb.healthConnections?.[userId] || {};
-  res.json({
+  return res.json({
     success: true,
     readings,
     connections,
@@ -1321,16 +2068,22 @@ app.get('/api/vitals/health-sync/:userId', (req, res) => {
   });
 });
 
-// Get Vitals for a User
-app.get('/api/vitals/:userId', (req, res) => {
+// Get Vitals for a User (Owner, Doctor, or Developer Only)
+app.get('/api/vitals/:userId', requireAuth, (req: AuthenticatedRequest, res) => {
   const { userId } = req.params;
+  if (!req.session || (!resolveUserIdentityMatch(req.session, userId) && req.session.role !== 'doctor')) {
+    return res.status(403).json({ success: false, error: 'Forbidden: cannot read another patient vitals.' });
+  }
   const userVitals = serverDb.vitals[userId] || [];
-  res.json({ success: true, vitals: userVitals, count: userVitals.length });
+  return res.json({ success: true, vitals: userVitals, count: userVitals.length });
 });
 
-// Append or Update Vitals for a User
-app.post('/api/vitals/:userId', (req, res) => {
+// Append or Update Vitals for a User (Owner or Developer Only)
+app.post('/api/vitals/:userId', requireAuth, (req: AuthenticatedRequest, res) => {
   const { userId } = req.params;
+  if (!req.session || !resolveUserIdentityMatch(req.session, userId)) {
+    return res.status(403).json({ success: false, error: 'Forbidden: cannot modify another user vitals.' });
+  }
   const incoming = req.body;
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
@@ -1343,11 +2096,10 @@ app.post('/api/vitals/:userId', (req, res) => {
     serverDb.vitals[userId] = [];
   }
 
-  // Handle batch array or single point
   if (Array.isArray(incoming)) {
     const sealedList = incoming.map(pt => ({
       ...pt,
-      integrity_seal: pt.integrity_seal || generateIntegritySeal(pt)
+      integrity_seal: generateIntegritySeal(pt)
     }));
     serverDb.vitals[userId] = sealedList;
   } else {
@@ -1367,26 +2119,29 @@ app.post('/api/vitals/:userId', (req, res) => {
   }
 
   saveDatabase(serverDb);
-  logSecurityEvent(ip, 'VITALS_LOGGED', userId, 'info', `Vitals telemetry recorded for patient ID ${userId}.`);
+  logSecurityEvent(ip, 'VITALS_LOGGED', req.session.username, 'info', `Vitals telemetry recorded for patient ID ${userId}.`);
 
-  res.json({ success: true, vitals: serverDb.vitals[userId], message: 'Vitals recorded in database' });
+  return res.json({ success: true, vitals: serverDb.vitals[userId], message: 'Vitals recorded in database' });
 });
 
-// Delete a Vital Log Point
-app.delete('/api/vitals/:userId/:logId', (req, res) => {
+// Delete a Vital Log Point (Owner or Developer Only)
+app.delete('/api/vitals/:userId/:logId', requireAuth, (req: AuthenticatedRequest, res) => {
   const { userId, logId } = req.params;
+  if (!req.session || !resolveUserIdentityMatch(req.session, userId)) {
+    return res.status(403).json({ success: false, error: 'Forbidden: cannot delete another user vitals.' });
+  }
   if (serverDb.vitals[userId]) {
     serverDb.vitals[userId] = serverDb.vitals[userId].filter(p => p.id !== logId);
     saveDatabase(serverDb);
   }
-  res.json({ success: true, message: 'Vital checkpoint removed' });
+  return res.json({ success: true, message: 'Vital checkpoint removed' });
 });
 
 // ----------------------------------------------------------------------------
-// SECURITY AUDIT LOGS & HEALTH
+// SECURITY AUDIT LOGS & HEALTH (DEVELOPER ADMIN RESTRICTED READ)
 // ----------------------------------------------------------------------------
 
-app.get('/api/security/audit-logs', (req, res) => {
+app.get('/api/security/audit-logs', requireAuth, requireRoles(['developer']), (req, res) => {
   res.json({
     success: true,
     logs: serverDb.securityAuditLogs.slice(0, 100),
@@ -1395,12 +2150,13 @@ app.get('/api/security/audit-logs', (req, res) => {
   });
 });
 
-app.post('/api/security/audit-event', (req, res) => {
-  const { event, actor, severity, details } = req.body;
+app.post('/api/security/audit-event', requireAuth, (req: AuthenticatedRequest, res) => {
+  const { event, severity, details } = req.body || {};
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
 
-  logSecurityEvent(ip, event || 'TAMPER_ALERT', actor || 'system', severity || 'info', details || 'Security notification');
+  const actor = req.session?.username || 'authenticated_user';
+  logSecurityEvent(ip, event || 'TAMPER_ALERT', actor, severity || 'info', String(details || 'Security notification').slice(0, 300));
   res.json({ success: true, message: 'Security audit logged' });
 });
 
@@ -1585,10 +2341,10 @@ METADATA BLOCK:
   }
 });
 
-// 1. Database Health & Status (Returns database statistics, telemetry and security posture)
-app.get('/api/database/status', (req, res) => {
+// 1. Database Health & Status (Developer Admin Restricted)
+app.get('/api/database/status', requireAuth, requireRoles(['developer']), (req, res) => {
   const usersCount = serverDb.users.length;
-  const doctorsCount = serverDb.doctors.length;
+  const doctorsCount = getAllDoctorsMerged().length;
   const hospitalsCount = serverDb.hospitals.length;
   const vitalsUsersCount = Object.keys(serverDb.vitals).length;
   const totalVitalsPoints = Object.values(serverDb.vitals).reduce((acc, curr) => acc + (Array.isArray(curr) ? curr.length : 0), 0);
@@ -1599,6 +2355,7 @@ app.get('/api/database/status', (req, res) => {
     persistence: 'Disk-backed atomic synchronization (/data/server-db.json)',
     security: {
       password_encryption: 'PBKDF2-SHA512 with per-user cryptographic salt',
+      session_tokens: 'HMAC-SHA256 Signed Bearer Sessions',
       record_integrity: 'HMAC-SHA256 digital tamper seals',
       brute_force_shield: 'Active (5 attempt threshold, 15m lockout)',
       audit_logging: 'Active'
@@ -1616,22 +2373,33 @@ app.get('/api/database/status', (req, res) => {
   });
 });
 
-// 2. Background Sync Endpoint: Receives offline queues (appointments + messages)
-app.post('/api/sync', (req, res) => {
+// 2. Background Sync Endpoint (Authenticated Owner/Developer)
+app.post('/api/sync', requireAuth, (req: AuthenticatedRequest, res) => {
   try {
     const { appointments = [], messages = [] } = req.body || {};
+    const session = req.session!;
 
     let newlyAddedAppointments = 0;
     let updatedAppointments = 0;
     let newlyAddedMessages = 0;
 
-    // Process Appointments: Upsert by id
     if (Array.isArray(appointments) && appointments.length > 0) {
       appointments.forEach((incomingApt) => {
         if (!incomingApt || !incomingApt.id) return;
         const existingIdx = serverDb.appointments.findIndex((a) => a.id === incomingApt.id);
+        if (existingIdx >= 0) {
+          const existing = serverDb.appointments[existingIdx];
+          if (
+            session.role !== 'developer' &&
+            existing.patient_username !== session.username &&
+            existing.doctor_id !== session.doctorId
+          ) {
+            return;
+          }
+        }
         const aptToSave = {
           ...incomingApt,
+          patient_username: session.role === 'patient' ? session.username : (incomingApt.patient_username || session.username),
           synced: true,
           syncedAt: new Date().toISOString()
         };
@@ -1646,7 +2414,6 @@ app.post('/api/sync', (req, res) => {
       });
     }
 
-    // Process Messages: Upsert or append by id
     if (Array.isArray(messages) && messages.length > 0) {
       messages.forEach((incomingMsg) => {
         if (!incomingMsg) return;
@@ -1655,6 +2422,7 @@ app.post('/api/sync', (req, res) => {
         const msgToSave = {
           ...incomingMsg,
           id: msgId,
+          sender_id: session.sub,
           synced: true,
           syncedAt: new Date().toISOString()
         };
@@ -1668,12 +2436,12 @@ app.post('/api/sync', (req, res) => {
       });
     }
 
-    // Log the sync event
     const syncLogEntry = {
       id: `sync_${Date.now()}`,
       timestamp: new Date().toISOString(),
-      appointmentsSynced: appointments.length,
-      messagesSynced: messages.length,
+      actor: session.username,
+      appointmentsSynced: newlyAddedAppointments + updatedAppointments,
+      messagesSynced: newlyAddedMessages,
       newlyAddedAppointments,
       newlyAddedMessages
     };
@@ -1685,13 +2453,11 @@ app.post('/api/sync', (req, res) => {
 
     saveDatabase(serverDb);
 
-    console.log(`[Background Sync] Processed ${appointments.length} appointments, ${messages.length} messages.`);
-
     res.json({
       success: true,
       message: 'Background synchronization successful',
-      syncedAppointmentsCount: appointments.length,
-      syncedMessagesCount: messages.length,
+      syncedAppointmentsCount: newlyAddedAppointments + updatedAppointments,
+      syncedMessagesCount: newlyAddedMessages,
       totalDatabaseAppointments: serverDb.appointments.length,
       totalDatabaseMessages: serverDb.messages.length,
       serverTimestamp: new Date().toISOString()
@@ -1700,15 +2466,26 @@ app.post('/api/sync', (req, res) => {
     console.error('Error during background sync:', syncError);
     res.status(500).json({
       success: false,
-      error: 'Failed to synchronize offline data with database',
-      details: syncError?.message
+      error: 'Failed to synchronize offline data with database'
     });
   }
 });
 
-// 3. Get All Synced Appointments
-app.get('/api/appointments', (req, res) => {
-  const sorted = [...serverDb.appointments].sort((a, b) => {
+// 3. Get Appointments (Scoped to Owner Patient / Assigned Doctor / Developer)
+app.get('/api/appointments', requireAuth, (req: AuthenticatedRequest, res) => {
+  const session = req.session!;
+  const visible = serverDb.appointments.filter((a) => {
+    if (session.role === 'developer') return true;
+    if (session.role === 'doctor') {
+      return a.doctor_id === session.doctorId || a.patient_username === session.username;
+    }
+    return (
+      String(a.patient_username || '').toLowerCase() === session.username.toLowerCase() ||
+      a.patient_id === session.sub
+    );
+  });
+
+  const sorted = [...visible].sort((a, b) => {
     if (!a.date || !b.date) return 0;
     if (a.date !== b.date) {
       return b.date.localeCompare(a.date);
@@ -1724,15 +2501,35 @@ app.get('/api/appointments', (req, res) => {
   });
 });
 
-// 4. Save Single Appointment
-app.post('/api/appointments', (req, res) => {
+// 4. Save Single Appointment (Authenticated + Ownership Enforced)
+app.post('/api/appointments', requireAuth, (req: AuthenticatedRequest, res) => {
   try {
+    const session = req.session!;
     const apt = req.body;
     if (!apt || !apt.id) {
       return res.status(400).json({ error: 'Invalid appointment payload' });
     }
-    const aptWithSync = { ...apt, synced: true, syncedAt: new Date().toISOString() };
+
     const existingIdx = serverDb.appointments.findIndex((a) => a.id === apt.id);
+    if (existingIdx >= 0) {
+      const existing = serverDb.appointments[existingIdx];
+      const isOwner = String(existing.patient_username || '').toLowerCase() === session.username.toLowerCase();
+      const isAssignedDoctor = session.role === 'doctor' && existing.doctor_id === session.doctorId;
+      if (session.role !== 'developer' && !isOwner && !isAssignedDoctor) {
+        return res.status(403).json({ success: false, error: 'Forbidden: cannot modify another patient appointment.' });
+      }
+    }
+
+    const aptWithSync = {
+      ...apt,
+      patient_username:
+        session.role === 'patient'
+          ? session.username
+          : (apt.patient_username || session.username),
+      synced: true,
+      syncedAt: new Date().toISOString()
+    };
+
     if (existingIdx >= 0) {
       serverDb.appointments[existingIdx] = aptWithSync;
     } else {
@@ -1741,19 +2538,23 @@ app.post('/api/appointments', (req, res) => {
     saveDatabase(serverDb);
     res.json({ success: true, appointment: aptWithSync });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message });
+    res.status(500).json({ error: 'Failed to save appointment.' });
   }
 });
 
-// Automated Appointment Email Notification Status Endpoint
-app.post('/api/appointments/send-email', async (req, res) => {
+// Automated Appointment Email Notification Endpoint (Authenticated + Safe Escaped HTML)
+app.post('/api/appointments/send-email', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
-    const { appointment, recipientEmail, accessToken } = req.body;
-    if (!appointment || !recipientEmail) {
-      return res.status(400).json({ error: 'Missing appointment payload or recipient email' });
+    const { appointment, recipientEmail, googleAccessToken, accessToken } = req.body || {};
+    if (!appointment || !isValidEmailAddress(recipientEmail)) {
+      return res.status(400).json({ success: false, error: 'Missing appointment payload or valid recipient email' });
     }
 
-    const token = accessToken || (req.headers.authorization ? req.headers.authorization.replace('Bearer ', '') : null);
+    const token =
+      (typeof googleAccessToken === 'string' && googleAccessToken.trim()) ||
+      (typeof accessToken === 'string' && accessToken.trim()) ||
+      (typeof req.headers['x-google-access-token'] === 'string' && req.headers['x-google-access-token'].trim()) ||
+      null;
 
     if (!token) {
       return res.status(401).json({
@@ -1762,16 +2563,19 @@ app.post('/api/appointments/send-email', async (req, res) => {
       });
     }
 
-    // Call Gmail API directly with user token
-    const subject = `🏥 Appointment Confirmed: Dr. ${appointment.doctor_name || 'Specialist'} — Xenon Health`;
+    const safeTo = stripHeaderCrlf(recipientEmail);
+    const safeDoctor = escapeHtmlAttr(String(appointment.doctor_name || 'Specialist'));
+    const safeDate = escapeHtmlAttr(String(appointment.date || ''));
+    const safeTime = escapeHtmlAttr(String(appointment.time || ''));
+    const subject = stripHeaderCrlf(`Appointment Confirmed: Dr. ${String(appointment.doctor_name || 'Specialist')} — Xenon Health`);
     const emailLines = [
       'From: "XENON HEALTH Support" <me>',
-      `To: ${recipientEmail}`,
+      `To: ${safeTo}`,
       `Subject: =?utf-8?B?${Buffer.from(subject).toString('base64')}?=`,
       `MIME-Version: 1.0`,
       `Content-Type: text/html; charset=UTF-8`,
       ``,
-      `<p>Your appointment with <strong>Dr. ${appointment.doctor_name}</strong> on <strong>${appointment.date} at ${appointment.time}</strong> is confirmed.</p>`
+      `<p>Your appointment with <strong>Dr. ${safeDoctor}</strong> on <strong>${safeDate} at ${safeTime}</strong> is confirmed.</p>`
     ];
 
     const raw = Buffer.from(emailLines.join('\r\n'))
@@ -1798,22 +2602,23 @@ app.post('/api/appointments/send-email', async (req, res) => {
     }
 
     const result: any = await gmailRes.json();
-    return res.json({ success: true, messageId: result.id, sentTo: recipientEmail });
+    return res.json({ success: true, messageId: result.id, sentTo: safeTo });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || 'Server email error' });
+    return res.status(500).json({ success: false, error: 'Server email error' });
   }
 });
 
-// Google Calendar API Proxy for Consultations
-app.get('/api/calendar/events', async (req, res) => {
+// Google Calendar API Proxy for Consultations (Requires Xenon Auth + x-google-access-token)
+app.get('/api/calendar/events', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ success: false, error: 'Google OAuth bearer token required' });
+    const gToken = typeof req.headers['x-google-access-token'] === 'string'
+      ? req.headers['x-google-access-token'].trim()
+      : '';
+    if (!gToken) {
+      return res.status(400).json({ success: false, error: 'Google OAuth access token header (x-google-access-token) is required' });
     }
-    const token = authHeader.replace('Bearer ', '').trim();
     const googleRes = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=20', {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${gToken}` }
     });
     if (!googleRes.ok) {
       const err: any = await googleRes.json().catch(() => ({}));
@@ -1822,22 +2627,28 @@ app.get('/api/calendar/events', async (req, res) => {
     const data: any = await googleRes.json();
     return res.json({ success: true, events: data.items || [] });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || 'Server error proxying calendar' });
+    return res.status(500).json({ success: false, error: 'Server error proxying calendar' });
   }
 });
 
-// 5. Get Synced Messages
-app.get('/api/messages', (req, res) => {
+// 5. Get Synced Messages (Authenticated & Scoped to Owner or Developer)
+app.get('/api/messages', requireAuth, (req: AuthenticatedRequest, res) => {
+  const session = req.session!;
+  const scoped = serverDb.messages.filter((m) => {
+    if (session.role === 'developer') return true;
+    return !m.sender_id || m.sender_id === session.sub || m.sender_username === session.username;
+  });
   res.json({
     success: true,
-    messages: serverDb.messages,
-    count: serverDb.messages.length
+    messages: scoped,
+    count: scoped.length
   });
 });
 
-// 6. Save Single Message
-app.post('/api/messages', (req, res) => {
+// 6. Save Single Message (Authenticated)
+app.post('/api/messages', requireAuth, (req: AuthenticatedRequest, res) => {
   try {
+    const session = req.session!;
     const msg = req.body;
     if (!msg || !msg.text) {
       return res.status(400).json({ error: 'Invalid message payload' });
@@ -1845,6 +2656,8 @@ app.post('/api/messages', (req, res) => {
     const msgWithSync = {
       ...msg,
       id: msg.id || `msg_${Date.now()}`,
+      sender_id: session.sub,
+      sender_username: session.username,
       synced: true,
       syncedAt: new Date().toISOString()
     };
@@ -1852,15 +2665,15 @@ app.post('/api/messages', (req, res) => {
     saveDatabase(serverDb);
     res.json({ success: true, message: msgWithSync });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message });
+    res.status(500).json({ error: 'Failed to save message' });
   }
 });
 
 // ----------------------------------------------------------------------------
-// HOSPITALS DATABASE CRUD ENDPOINTS (Persists user input directly to server-db.json)
+// HOSPITALS DATABASE CRUD ENDPOINTS (Public Read; Developer Write)
 // ----------------------------------------------------------------------------
 
-// Get All Hospitals
+// Get All Hospitals (Public Directory)
 app.get('/api/hospitals', (req, res) => {
   res.json({
     success: true,
@@ -1869,8 +2682,8 @@ app.get('/api/hospitals', (req, res) => {
   });
 });
 
-// Add / Create New Hospital from User Input
-app.post('/api/hospitals', (req, res) => {
+// Add / Create New Hospital (Developer Only)
+app.post('/api/hospitals', requireAuth, requireRoles(['developer']), (req: AuthenticatedRequest, res) => {
   try {
     const hosp = req.body;
     if (!hosp || !hosp.name) {
@@ -1883,14 +2696,14 @@ app.post('/api/hospitals', (req, res) => {
     const id = hosp.id || `hosp_${Date.now()}`;
     const newHospital = {
       id,
-      name: hosp.name.trim(),
-      name_np: hosp.name_np ? hosp.name_np.trim() : hosp.name.trim(),
-      address: hosp.address ? hosp.address.trim() : 'Kathmandu Valley',
-      district: hosp.district ? hosp.district.trim() : 'Kathmandu',
-      phone: hosp.phone ? hosp.phone.trim() : '+977-01-4000000',
-      emergency: hosp.emergency ? hosp.emergency.trim() : (hosp.phone ? hosp.phone.trim() : '102'),
-      email: hosp.email ? hosp.email.trim() : '',
-      website: hosp.website ? hosp.website.trim() : '',
+      name: String(hosp.name).trim(),
+      name_np: hosp.name_np ? String(hosp.name_np).trim() : String(hosp.name).trim(),
+      address: hosp.address ? String(hosp.address).trim() : 'Kathmandu Valley',
+      district: hosp.district ? String(hosp.district).trim() : 'Kathmandu',
+      phone: hosp.phone ? String(hosp.phone).trim() : '+977-01-4000000',
+      emergency: hosp.emergency ? String(hosp.emergency).trim() : (hosp.phone ? String(hosp.phone).trim() : '102'),
+      email: hosp.email ? String(hosp.email).trim() : '',
+      website: hosp.website ? String(hosp.website).trim() : '',
       type: hosp.type || 'General',
       beds: Number(hosp.beds) || 50,
       icu: Boolean(hosp.icu),
@@ -1915,7 +2728,7 @@ app.post('/api/hospitals', (req, res) => {
     }
 
     saveDatabase(serverDb);
-    logSecurityEvent(ip, 'RECORD_CREATED', 'user', 'info', `New hospital registered in database: ${newHospital.name} (${id})`);
+    logSecurityEvent(ip, 'RECORD_CREATED', req.session?.username || 'developer', 'info', `Hospital created/updated: ${newHospital.name} (${id})`);
 
     res.json({
       success: true,
@@ -1923,12 +2736,12 @@ app.post('/api/hospitals', (req, res) => {
       message: 'Hospital successfully created and saved in authoritative database!'
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message });
+    res.status(500).json({ success: false, error: 'Failed to save hospital.' });
   }
 });
 
-// Update Existing Hospital
-app.put('/api/hospitals/:id', (req, res) => {
+// Update Existing Hospital (Developer Only)
+app.put('/api/hospitals/:id', requireAuth, requireRoles(['developer']), (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
     const updates = req.body;
@@ -1944,6 +2757,7 @@ app.put('/api/hospitals/:id', (req, res) => {
     serverDb.hospitals[idx] = {
       ...serverDb.hospitals[idx],
       ...updates,
+      id,
       updated_at: new Date().toISOString()
     };
 
@@ -1954,12 +2768,12 @@ app.put('/api/hospitals/:id', (req, res) => {
       message: 'Hospital updated in database'
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message });
+    res.status(500).json({ success: false, error: 'Failed to update hospital.' });
   }
 });
 
-// Delete Hospital
-app.delete('/api/hospitals/:id', (req, res) => {
+// Delete Hospital (Developer Only)
+app.delete('/api/hospitals/:id', requireAuth, requireRoles(['developer']), (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
     if (!Array.isArray(serverDb.hospitals)) {
@@ -1975,39 +2789,56 @@ app.delete('/api/hospitals/:id', (req, res) => {
 
     res.status(404).json({ success: false, error: 'Hospital not found' });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message });
+    res.status(500).json({ success: false, error: 'Failed to delete hospital.' });
   }
 });
 
 // ----------------------------------------------------------------------------
-// DOCTORS DATABASE CRUD ENDPOINTS (Persists doctors directly to server-db.json)
+// DOCTORS DATABASE CRUD ENDPOINTS (Public Sanitized Read; Authenticated Write)
 // ----------------------------------------------------------------------------
 
 app.get('/api/doctors', (req, res) => {
+  const safeDoctors = getAllDoctorsMerged().map(sanitizePublicDoctor);
   res.json({
     success: true,
-    doctors: serverDb.doctors || [],
-    count: (serverDb.doctors || []).length
+    doctors: safeDoctors,
+    count: safeDoctors.length
   });
 });
 
-app.post('/api/doctors', (req, res) => {
+app.post('/api/doctors', requireAuth, (req: AuthenticatedRequest, res) => {
   try {
+    const session = req.session!;
     const doc = req.body;
     if (!doc || !doc.name) {
       return res.status(400).json({ success: false, error: 'Doctor details are required' });
+    }
+
+    const id = doc.id || `doc_${Date.now()}`;
+    const isDev = session.role === 'developer';
+    const isSelfDoctor = session.role === 'doctor' && session.doctorId === id;
+    if (!isDev && !isSelfDoctor) {
+      return res.status(403).json({ success: false, error: 'Forbidden: only administrators or the doctor themselves can update this profile.' });
     }
 
     if (!Array.isArray(serverDb.doctors)) {
       serverDb.doctors = [];
     }
 
-    const id = doc.id || `doc_${Date.now()}`;
-    const newDoc = {
+    const mergedExisting = getAllDoctorsMerged().find((d) => d.id === id) || {};
+    const newDoc: any = {
+      ...mergedExisting,
       ...doc,
       id,
       updated_at: new Date().toISOString()
     };
+
+    if (doc.pin && String(doc.pin).trim().length >= 4) {
+      const { hash, salt } = hashPassword(String(doc.pin).trim());
+      newDoc.pin_hash = hash;
+      newDoc.pin_salt = salt;
+    }
+    delete newDoc.pin;
 
     const existingIdx = serverDb.doctors.findIndex((d: any) => d.id === id || (doc.nmc_number && d.nmc_number === doc.nmc_number));
     if (existingIdx >= 0) {
@@ -2017,13 +2848,13 @@ app.post('/api/doctors', (req, res) => {
     }
 
     saveDatabase(serverDb);
-    res.json({ success: true, doctor: newDoc, message: 'Doctor saved to database' });
+    res.json({ success: true, doctor: sanitizePublicDoctor(newDoc), message: 'Doctor saved to database' });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message });
+    res.status(500).json({ success: false, error: 'Failed to save doctor profile.' });
   }
 });
 
-app.delete('/api/doctors/:id', (req, res) => {
+app.delete('/api/doctors/:id', requireAuth, requireRoles(['developer']), (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
     if (!Array.isArray(serverDb.doctors)) {
@@ -2039,7 +2870,7 @@ app.delete('/api/doctors/:id', (req, res) => {
 
     res.status(404).json({ success: false, error: 'Doctor not found' });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message });
+    res.status(500).json({ success: false, error: 'Failed to delete doctor.' });
   }
 });
 
@@ -2951,8 +3782,8 @@ function ensureSitemapConfig(): SitemapConfigState {
   return serverDb.sitemapConfig;
 }
 
-// Inspect live sitemap entries, validation checks, and generated XML
-app.get('/api/seo/sitemap', (req, res) => {
+// Inspect live sitemap entries, validation checks, and generated XML (Developer Only)
+app.get('/api/seo/sitemap', requireAuth, requireRoles(['developer']), (req, res) => {
   const origin = resolvePublicOrigin(req);
   const config = ensureSitemapConfig();
   const payload = buildSitemapInspectionPayload({
@@ -2964,8 +3795,8 @@ app.get('/api/seo/sitemap', (req, res) => {
   res.json({ success: true, ...payload });
 });
 
-// Update per-route priority, changefreq, or enabled state
-app.post('/api/seo/sitemap/config', (req, res) => {
+// Update per-route priority, changefreq, or enabled state (Developer Only)
+app.post('/api/seo/sitemap/config', requireAuth, requireRoles(['developer']), (req, res) => {
   const { path: routePath, enabled, changefreq, priority } = req.body || {};
   if (typeof routePath !== 'string' || !routePath.trim().startsWith('/') || isDisallowedSitemapPath(routePath)) {
     return res.status(400).json({ success: false, error: 'Valid public sitemap path starting with / is required.' });
@@ -2999,8 +3830,8 @@ app.post('/api/seo/sitemap/config', (req, res) => {
   res.json({ success: true, ...payload });
 });
 
-// Create or update a custom SEO route
-app.post('/api/seo/sitemap/custom', (req, res) => {
+// Create or update a custom SEO route (Developer Only)
+app.post('/api/seo/sitemap/custom', requireAuth, requireRoles(['developer']), (req, res) => {
   const { id, path: rawPath, label, changefreq, priority, multilingual, enabled } = req.body || {};
   if (typeof rawPath !== 'string' || !rawPath.trim()) {
     return res.status(400).json({ success: false, error: 'Route path is required.' });
@@ -3042,8 +3873,8 @@ app.post('/api/seo/sitemap/custom', (req, res) => {
   res.json({ success: true, route: nextRoute, ...payload });
 });
 
-// Delete a custom SEO route
-app.delete('/api/seo/sitemap/custom/:id', (req, res) => {
+// Delete a custom SEO route (Developer Only)
+app.delete('/api/seo/sitemap/custom/:id', requireAuth, requireRoles(['developer']), (req, res) => {
   const routeId = req.params.id;
   const config = ensureSitemapConfig();
   const target = config.customRoutes.find((r) => r.id === routeId);
@@ -3067,8 +3898,8 @@ app.delete('/api/seo/sitemap/custom/:id', (req, res) => {
   res.json({ success: true, ...payload });
 });
 
-// Persist a static sitemap.xml snapshot to public/sitemap.xml (and dist/sitemap.xml if present)
-app.post('/api/seo/sitemap/sync', (req, res) => {
+// Persist a static sitemap.xml snapshot to public/sitemap.xml (and dist/sitemap.xml if present) (Developer Only)
+app.post('/api/seo/sitemap/sync', requireAuth, requireRoles(['developer']), (req, res) => {
   const origin = resolvePublicOrigin(req);
   const config = ensureSitemapConfig();
   const entries = buildSitemapEntries({

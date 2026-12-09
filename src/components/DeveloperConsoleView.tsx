@@ -41,6 +41,7 @@ import { getActivityLogs, saveActivityLogs, addActivityLog } from '../data/activ
 import { Logo } from './Logo';
 import { BackupsConsoleTabView } from './BackupsConsoleTabView';
 import { SitemapConsoleTabView } from './SitemapConsoleTabView';
+import { api } from '../services/api';
 
 interface DeveloperConsoleViewProps {
   doctors: Doctor[];
@@ -48,7 +49,7 @@ interface DeveloperConsoleViewProps {
   appointments: Appointment[];
   prescriptions: Prescription[];
   language: Language;
-  onAddDoctor: (doctor: Doctor) => void;
+  onAddDoctor: (doctor: Doctor, initialPin?: string) => void;
   onUpdateDoctor: (doctor: Doctor) => void;
   onDeleteDoctor: (doctorId: string) => void;
   onUpdatePatient: (user: User) => void;
@@ -81,11 +82,16 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   const [broadcastMessage, setBroadcastMessage] = useState('');
   const [showBroadcastModal, setShowBroadcastModal] = useState(false);
 
-  // Modals for Editing Info
+  // Modals for Editing Info, Deleting Doctors, and Admin PIN Resets
   const [editingDoctor, setEditingDoctor] = useState<Doctor | null>(null);
   const [editingPatient, setEditingPatient] = useState<User | null>(null);
   const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
   const [showAddDoctorModal, setShowAddDoctorModal] = useState(false);
+  const [doctorPendingDelete, setDoctorPendingDelete] = useState<Doctor | null>(null);
+  const [doctorPendingPinReset, setDoctorPendingPinReset] = useState<Doctor | null>(null);
+  const [adminResetPinValue, setAdminResetPinValue] = useState('');
+  const [adminResetPinError, setAdminResetPinError] = useState('');
+  const [isResettingDocPin, setIsResettingDocPin] = useState(false);
 
   // New Doctor Form State
   const [newDocName, setNewDocName] = useState('');
@@ -95,7 +101,7 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   const [newDocDegrees, setNewDocDegrees] = useState('MBBS, MD');
   const [newDocFee, setNewDocFee] = useState(1000);
   const [newDocSchedule, setNewDocSchedule] = useState('Sun - Fri (09:00 AM - 03:00 PM)');
-  const [newDocPin, setNewDocPin] = useState('1234');
+  const [newDocPin, setNewDocPin] = useState('');
 
   // Sync logs periodically or upon change
   useEffect(() => {
@@ -169,20 +175,50 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
     setEditingAppointment(null);
   };
 
-  // Dispatch Email Reset to nepal.parajuli.77@gmail.com
+  // Open Admin PIN Reset Modal for a Doctor
   const handleDispatchDoctorReset = (doc: Doctor) => {
-    const code = Math.floor(1000 + Math.random() * 9000).toString();
-    addActivityLog({
-      actorType: 'admin',
-      actorName: 'System Admin',
-      action: 'Doctor Access Token Dispatched',
-      category: 'security',
-      details: `One-time reset token (${code}) sent to nepal.parajuli.77@gmail.com for ${doc.name} (${doc.nmc_number}).`,
-      status: 'completed',
-      targetEmail: 'nepal.parajuli.77@gmail.com'
-    });
-    setActivityLogs(getActivityLogs());
-    showToast(`Security reset token sent to nepal.parajuli.77@gmail.com for ${doc.name}!`);
+    setDoctorPendingPinReset(doc);
+    setAdminResetPinValue('');
+    setAdminResetPinError('');
+  };
+
+  const handleConfirmAdminDoctorPinReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!doctorPendingPinReset) return;
+    const newPin = adminResetPinValue.trim();
+    if (newPin.length < 4 || newPin.length > 16) {
+      setAdminResetPinError('New practitioner PIN must be 4 to 16 characters.');
+      return;
+    }
+
+    setIsResettingDocPin(true);
+    setAdminResetPinError('');
+    try {
+      const res = await api.doctorResetPin(doctorPendingPinReset.id, newPin);
+      if (!res.success) {
+        setAdminResetPinError(res.error || 'Failed to update practitioner PIN.');
+        return;
+      }
+      if (res.doctor) {
+        onUpdateDoctor(res.doctor);
+      }
+      addActivityLog({
+        actorType: 'admin',
+        actorName: 'System Admin',
+        action: 'Doctor PIN Reset',
+        category: 'security',
+        details: `Issued new practitioner PIN for ${doctorPendingPinReset.name} (${doctorPendingPinReset.nmc_number}).`,
+        status: 'completed'
+      });
+      setActivityLogs(getActivityLogs());
+      showToast(`Security PIN updated for ${doctorPendingPinReset.name}!`);
+      setDoctorPendingPinReset(null);
+      setAdminResetPinValue('');
+    } catch (err: any) {
+      setAdminResetPinError(err?.message || 'Network error resetting PIN.');
+    } finally {
+      setIsResettingDocPin(false);
+    }
   };
 
   // Dynamic Live Action Triggers
@@ -255,6 +291,10 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   const handleCreateDoctorSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDocName.trim() || !newDocNmc.trim()) return;
+    if (newDocPin.trim().length < 4) {
+      showToast('Initial doctor security PIN must be at least 4 characters.');
+      return;
+    }
 
     const newDoc: Doctor = {
       id: `doc_${Date.now()}`,
@@ -272,10 +312,10 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
       reviews_count: 1,
       languages: ['Nepali', 'English'],
       schedule: newDocSchedule.trim(),
-      pin: newDocPin.trim() || '1234'
+      pinConfigured: true
     };
 
-    onAddDoctor(newDoc);
+    onAddDoctor(newDoc, newDocPin.trim());
 
     addActivityLog({
       actorType: 'admin',
@@ -291,6 +331,7 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
     setShowAddDoctorModal(false);
     setNewDocName('');
     setNewDocNmc('');
+    setNewDocPin('');
   };
 
   const patientUsers = users.filter((u) => u.role === 'patient');
@@ -695,12 +736,7 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                           <span>Change Info</span>
                         </button>
                         <button
-                          onClick={() => {
-                            if (window.confirm(`Are you sure you want to remove ${doc.name}?`)) {
-                              onDeleteDoctor(doc.id);
-                              showToast(`Removed ${doc.name}`);
-                            }
-                          }}
+                          onClick={() => setDoctorPendingDelete(doc)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
                           title="Delete Doctor"
                         >
@@ -777,12 +813,7 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                     Toggle Status
                   </button>
                   <button
-                    onClick={() => {
-                      if (window.confirm(`Are you sure you want to remove ${doc.name}?`)) {
-                        onDeleteDoctor(doc.id);
-                        showToast(`Removed ${doc.name}`);
-                      }
-                    }}
+                    onClick={() => setDoctorPendingDelete(doc)}
                     className="p-2 min-h-[40px] rounded-xl text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                     title="Delete"
                   >
@@ -1489,8 +1520,9 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                   <input
                     type="password"
                     required
-                    maxLength={6}
-                    placeholder="••••"
+                    minLength={4}
+                    maxLength={16}
+                    placeholder="Min 4 chars"
                     value={newDocPin}
                     onChange={(e) => setNewDocPin(e.target.value)}
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-mono font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600"
@@ -1556,6 +1588,123 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                   className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-xs cursor-pointer"
                 >
                   Confirm &amp; Add Doctor
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 5: CONFIRM DOCTOR DELETION */}
+      {/* ========================================================================= */}
+      {doctorPendingDelete && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                Remove Practitioner
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDoctorPendingDelete(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              Are you sure you want to remove <b>{doctorPendingDelete.name}</b> ({doctorPendingDelete.nmc_number}) from the active clinical directory?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setDoctorPendingDelete(null)}
+                className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = doctorPendingDelete;
+                  setDoctorPendingDelete(null);
+                  onDeleteDoctor(target.id);
+                  showToast(`Removed ${target.name}`);
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold shadow-xs cursor-pointer"
+              >
+                Confirm Remove
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 6: ADMIN RESET DOCTOR SECURITY PIN */}
+      {/* ========================================================================= */}
+      {doctorPendingPinReset && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-3.5 text-xs">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-blue-600" />
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  Set New Practitioner PIN
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDoctorPendingPinReset(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-slate-600 dark:text-slate-300">
+              Assign a new 4–16 character workspace PIN for <b>{doctorPendingPinReset.name}</b> ({doctorPendingPinReset.nmc_number}).
+            </p>
+
+            <form onSubmit={handleConfirmAdminDoctorPinReset} className="space-y-3">
+              <div>
+                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
+                  New Practitioner PIN *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  maxLength={16}
+                  autoFocus
+                  value={adminResetPinValue}
+                  onChange={(e) => setAdminResetPinValue(e.target.value)}
+                  placeholder="Min 4 characters"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-center font-mono font-bold text-slate-900 dark:text-white"
+                />
+              </div>
+
+              {adminResetPinError && (
+                <p className="text-xs font-bold text-red-600 dark:text-red-400">
+                  {adminResetPinError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setDoctorPendingPinReset(null)}
+                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isResettingDocPin}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {isResettingDocPin ? 'Updating...' : 'Save New PIN'}
                 </button>
               </div>
             </form>

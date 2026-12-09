@@ -29,7 +29,7 @@ import { validateDoctorNmcRealTime } from '../services/nmcLiveVerificationServic
 import { triggerHaptic } from '../utils/haptics';
 import { api } from '../services/api';
 import { workspaceService } from '../services/workspace';
-import { googleSignIn } from '../lib/firebase';
+import { googleSignIn, getCachedAccessToken } from '../lib/firebase';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -75,10 +75,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [isOpen, initialMode]);
 
-  // Standard Login state
+  // Standard Login & First-Run Claim state
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [claimMode, setClaimMode] = useState<{ type: 'admin' | 'account'; identifier: string } | null>(null);
+  const [claimPassword, setClaimPassword] = useState('');
+  const [claimConfirmPassword, setClaimConfirmPassword] = useState('');
+  const [showClaimPassword, setShowClaimPassword] = useState(false);
 
   // Doctor Enter state
   const [selectedDoctorForAuth, setSelectedDoctorForAuth] = useState<Doctor | null>(null);
@@ -86,10 +90,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [showDoctorPin, setShowDoctorPin] = useState(false);
   const [doctorSearch, setDoctorSearch] = useState('');
   const [showDocResetModal, setShowDocResetModal] = useState(false);
-  const [docResetSent, setDocResetSent] = useState(false);
-  const [docResetCode, setDocResetCode] = useState('');
-  const [docGeneratedCode, setDocGeneratedCode] = useState('');
-  const [newDocPin, setNewDocPin] = useState('');
+  const [doctorClaimMode, setDoctorClaimMode] = useState(false);
+  const [doctorClaimPin, setDoctorClaimPin] = useState('');
+  const [doctorClaimPinConfirm, setDoctorClaimPinConfirm] = useState('');
   const [verifiedNmcCertificate, setVerifiedNmcCertificate] = useState<NmcVerificationRecord | null>(null);
   const [isVerifyingNmc, setIsVerifyingNmc] = useState(false);
 
@@ -128,10 +131,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockoutExpiry, setLockoutExpiry] = useState<number | null>(null);
 
-  // Google Workspace Account Recovery State (Gmail OTP)
+  // Google Workspace Account Recovery State (Server-verified Gmail OTP)
   const [showRecoveryFlow, setShowRecoveryFlow] = useState(false);
   const [recoveryTarget, setRecoveryTarget] = useState('');
-  const [recoveryGeneratedOtp, setRecoveryGeneratedOtp] = useState<string | null>(null);
   const [recoveryEnteredOtp, setRecoveryEnteredOtp] = useState('');
   const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
   const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState('');
@@ -141,7 +143,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [recoveryOtpSent, setRecoveryOtpSent] = useState(false);
   const [recoverySuccessMsg, setRecoverySuccessMsg] = useState('');
   const [recoveryErrorMsg, setRecoveryErrorMsg] = useState('');
-  const [recoveryFallbackCode, setRecoveryFallbackCode] = useState<string | null>(null);
 
   const handleSendRecoveryOtp = async () => {
     const rawTarget = (recoveryTarget || loginIdentifier).trim();
@@ -153,54 +154,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setIsSendingRecoveryOtp(true);
     setRecoveryErrorMsg('');
     setRecoverySuccessMsg('');
-    setRecoveryFallbackCode(null);
     triggerHaptic('medium');
 
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    setRecoveryGeneratedOtp(code);
-
-    // Resolve target email if user typed username (e.g. "nepal" -> nepal.parajuli.77@gmail.com)
-    let emailToSend = rawTarget;
-    let patientName = 'Valued Patient';
-    if (!emailToSend.includes('@')) {
-      const match = existingUsers.find(u => (u.username || '').toLowerCase() === rawTarget.toLowerCase());
-      if (match?.email) {
-        emailToSend = match.email;
-        patientName = match.full_name || 'Patient';
-      } else if (rawTarget.toLowerCase() === 'nepal') {
-        emailToSend = 'nepal.parajuli.77@gmail.com';
-        patientName = 'Nepal Parajuli';
-      } else if (rawTarget.toLowerCase() === 'developer' || rawTarget.toLowerCase() === 'dev') {
-        emailToSend = 'developer@xenonhealth.org.np';
-        patientName = 'System Developer';
-      }
-    }
-
     try {
-      const res = await workspaceService.sendAccountRecoveryEmail(
-        emailToSend,
-        code,
-        patientName
-      );
+      let token = getCachedAccessToken();
+      if (!token) {
+        const gRes = await googleSignIn();
+        token = gRes?.accessToken || null;
+      }
 
+      if (!token) {
+        setRecoveryErrorMsg('Google Workspace authorization is required to deliver an OTP email.');
+        return;
+      }
+
+      const res = await api.requestPasswordReset(rawTarget, token);
       if (res.success) {
         triggerHaptic('success');
         setRecoveryOtpSent(true);
         setRecoverySuccessMsg(
           language === 'np'
-            ? `६-अङ्कको सुरक्षा कोड ${emailToSend} मा सफलतापूर्वक पठाइयो!`
-            : `6-digit security code sent to ${emailToSend} via Google Workspace Gmail API!`
+            ? `६-अङ्कको सुरक्षा कोड ${res.sentTo || rawTarget} मा पठाइयो!`
+            : res.message || `6-digit security code sent to ${res.sentTo || rawTarget} via Gmail!`
         );
       } else {
-        // Safe fallback in case Google OAuth popup was cancelled or offline
-        setRecoveryOtpSent(true);
-        setRecoveryFallbackCode(code);
-        setRecoveryErrorMsg(res.error ? `${res.error} (Your emergency OTP code is shown below)` : '');
+        setRecoveryErrorMsg(res.error || 'Unable to send recovery OTP.');
       }
     } catch (err: any) {
-      setRecoveryOtpSent(true);
-      setRecoveryFallbackCode(code);
-      setRecoveryErrorMsg(err?.message ? `${err.message} (Your emergency OTP code is shown below)` : '');
+      setRecoveryErrorMsg(err?.message || 'Unable to contact password recovery service.');
     } finally {
       setIsSendingRecoveryOtp(false);
     }
@@ -212,19 +193,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setRecoverySuccessMsg('');
 
     const entered = recoveryEnteredOtp.trim();
-    if (!entered) {
-      setRecoveryErrorMsg('Please enter the 6-digit OTP code.');
+    if (entered.length !== 6) {
+      setRecoveryErrorMsg('Please enter the 6-digit OTP code from your email.');
       return;
     }
 
-    if (entered !== recoveryGeneratedOtp) {
-      triggerHaptic('warning');
-      setRecoveryErrorMsg('Invalid verification code. Please check your Gmail message.');
-      return;
-    }
-
-    if (recoveryNewPassword.length < 6) {
-      setRecoveryErrorMsg('New password must be at least 6 characters long.');
+    if (recoveryNewPassword.length < 8) {
+      setRecoveryErrorMsg('New password must be at least 8 characters long.');
       return;
     }
 
@@ -239,43 +214,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const rawTarget = (recoveryTarget || loginIdentifier).trim();
 
     try {
-      const res = await api.resetPassword(rawTarget, recoveryNewPassword);
-      if (res.success) {
+      const res = await api.resetPasswordWithOtp(rawTarget, entered, recoveryNewPassword);
+      if (res.success && res.user) {
         triggerHaptic('success');
         setFailedAttempts(0);
         setLockoutExpiry(null);
         setRecoverySuccessMsg('✓ Password successfully updated in server database! Authenticating session...');
-        setLoginPassword(recoveryNewPassword);
+        setLoginPassword('');
 
-        if (res.user) {
-          setTimeout(() => {
-            onLoginSuccess(res.user!);
-          }, 1000);
-        }
+        setTimeout(() => {
+          onLoginSuccess(res.user!);
+        }, 800);
       } else {
-        // Fallback update local cached users
-        try {
-          const cachedRaw = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
-          const list = cachedRaw ? JSON.parse(cachedRaw) : existingUsers;
-          const userIdx = list.findIndex((u: any) =>
-            (u.username || '').toLowerCase() === rawTarget.toLowerCase() ||
-            (u.email || '').toLowerCase() === rawTarget.toLowerCase()
-          );
-          if (userIdx >= 0) {
-            list[userIdx].password = recoveryNewPassword;
-            localStorage.setItem('xenon_users', JSON.stringify(list));
-            localStorage.setItem('telemed_users', JSON.stringify(list));
-            setFailedAttempts(0);
-            setLockoutExpiry(null);
-            setRecoverySuccessMsg('✓ Password successfully updated! Logging you in...');
-            setLoginPassword(recoveryNewPassword);
-            setTimeout(() => {
-              onLoginSuccess(list[userIdx]);
-            }, 1000);
-            return;
-          }
-        } catch {}
-        setRecoveryErrorMsg(res.error || 'Failed to update password.');
+        triggerHaptic('warning');
+        setRecoveryErrorMsg(res.error || 'Failed to verify OTP and update password.');
       }
     } catch (err: any) {
       setRecoveryErrorMsg(err?.message || 'Password update network error.');
@@ -302,10 +254,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     triggerHaptic('medium');
 
     const iden = loginIdentifier.trim();
-    const pwd = loginPassword.trim();
+    const pwd = loginPassword;
 
     try {
-      // Authenticate against enterprise ACID JSON database
       const res = await api.login(iden, pwd);
       if (res.success && res.user) {
         setFailedAttempts(0);
@@ -313,12 +264,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setLoading(false);
         triggerHaptic('success');
 
-        // Dispatch Google-style security alert email if user has email
         if (res.user.email && res.user.email.includes('@')) {
-          workspaceService.sendSecurityAlertEmail(res.user.email, res.user.full_name, 'login');
+          workspaceService.sendSecurityAlertEmail(res.user.email, res.user.full_name, 'login').catch(() => {});
         }
 
         onLoginSuccess(res.user);
+        return;
+      }
+
+      if (res.requiresAdminClaim) {
+        setClaimMode({ type: 'admin', identifier: iden });
+        setClaimPassword('');
+        setClaimConfirmPassword('');
+        setError('');
+        setSuccessMsg('First-time Administrator setup: create your password (min 8 characters) to claim admin access.');
+        return;
+      }
+
+      if (res.requiresAccountClaim) {
+        setClaimMode({ type: 'account', identifier: res.username || iden });
+        setClaimPassword('');
+        setClaimConfirmPassword('');
+        setError('');
+        setSuccessMsg('First-time account setup: create your password (min 8 characters) to activate this account.');
         return;
       }
 
@@ -326,44 +294,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setLockoutExpiry(Date.now() + res.remainingSec * 1000);
         setError(`Security Lockout: Account locked for ${res.remainingSec} seconds due to repeated failed attempts.`);
       } else {
-        // Fallback check against existing local users if network temporarily offline
-        const cachedUsersList = (() => {
-          try {
-            const saved = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
-            return saved ? (JSON.parse(saved) as User[]) : [];
-          } catch {
-            return [];
-          }
-        })();
-        const allUsersToSearch = [...existingUsers, ...cachedUsersList];
-        const cleanIden = iden.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-        const localMatch = allUsersToSearch.find((u) => {
-          const uName = (u.username || '').toLowerCase();
-          const uEmail = (u.email || '').toLowerCase();
-          const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-          return (
-            uName === iden.toLowerCase() ||
-            uEmail === iden.toLowerCase() ||
-            (cleanIden.length >= 7 && uPhone.includes(cleanIden))
-          );
-        });
-
-        if (localMatch && (!localMatch.password || localMatch.password === pwd)) {
-          setFailedAttempts(0);
-          setLockoutExpiry(null);
-          setLoading(false);
-          triggerHaptic('success');
-
-          // Dispatch Google-style security alert email if user has email
-          if (localMatch.email && localMatch.email.includes('@')) {
-            workspaceService.sendSecurityAlertEmail(localMatch.email, localMatch.full_name, 'login');
-          }
-
-          onLoginSuccess(localMatch);
-          return;
-        }
-
         const newFails = failedAttempts + 1;
         setFailedAttempts(newFails);
         if (newFails >= 3) {
@@ -397,8 +327,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  // Handle Doctor Enter with individual distinct PIN
-  const handleDoctorEnterSubmit = (e: React.FormEvent) => {
+  // First-Run Password Claim Handler (Developer Admin or Seeded User)
+  const handleClaimAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!claimMode) return;
+    setError('');
+
+    if (claimPassword.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+    if (claimPassword !== claimConfirmPassword) {
+      setError('Passwords do not match. Please verify both fields.');
+      return;
+    }
+
+    setLoading(true);
+    triggerHaptic('medium');
+    try {
+      const res =
+        claimMode.type === 'admin'
+          ? await api.claimAdmin(claimPassword)
+          : await api.claimAccount(claimMode.identifier, claimPassword);
+
+      if (res.success && res.user) {
+        triggerHaptic('success');
+        setClaimMode(null);
+        setSuccessMsg('');
+        onLoginSuccess(res.user);
+      } else {
+        setError(res.error || 'Failed to activate account password.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to activate account password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Handle Doctor Enter with Server-Verified PIN
+  const handleDoctorEnterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDoctorForAuth) return;
 
@@ -412,42 +380,43 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setError('');
     setLoading(true);
 
-    const correctPin = selectedDoctorForAuth.pin || '1234';
-    const entered = doctorPinInput.trim();
+    try {
+      const res = await api.doctorLogin(selectedDoctorForAuth.id, doctorPinInput.trim());
+      if (res.requiresPinClaim) {
+        setDoctorClaimMode(true);
+        setDoctorClaimPin('');
+        setDoctorClaimPinConfirm('');
+        setError('');
+        setSuccessMsg(`First-time setup: set a personal practitioner PIN (4-16 characters) for ${selectedDoctorForAuth.name}.`);
+        return;
+      }
 
-    setTimeout(() => {
-      setLoading(false);
-      if (entered === correctPin) {
+      if (res.success && res.user) {
         setFailedAttempts(0);
         setLockoutExpiry(null);
-        const docUser: User = {
-          id: `usr_${selectedDoctorForAuth.id}`,
-          username: selectedDoctorForAuth.name.toLowerCase().replace(/[^a-z0-9]/g, '_'),
-          role: 'doctor',
-          full_name: selectedDoctorForAuth.name,
-          email: `${selectedDoctorForAuth.name.toLowerCase().replace(/[^a-z0-9]/g, '.')}@xenonhealth.org.np`,
-          phone: '+977-9801234567'
-        };
+        triggerHaptic('success');
 
+        const verifiedDoc = res.doctor || selectedDoctorForAuth;
         addActivityLog({
           actorType: 'doctor',
-          actorName: selectedDoctorForAuth.name,
+          actorName: verifiedDoc.name,
           action: 'Doctor Staff Sign-In',
           category: 'security',
-          details: `Doctor authenticated via PIN login (${selectedDoctorForAuth.nmc_number}).`,
+          details: `Doctor authenticated via server-verified PIN (${verifiedDoc.nmc_number}).`,
           status: 'completed'
         });
 
         if (onDoctorLoginSuccess) {
-          onDoctorLoginSuccess(selectedDoctorForAuth, docUser);
+          onDoctorLoginSuccess(verifiedDoc, res.user);
         } else {
-          try {
-            localStorage.setItem('xenon_logged_doctor_id', selectedDoctorForAuth.id);
-          } catch (e) {
-            console.warn(e);
-          }
-          onLoginSuccess(docUser);
+          onLoginSuccess(res.user);
         }
+        return;
+      }
+
+      if (res.locked && res.remainingSec) {
+        setLockoutExpiry(Date.now() + res.remainingSec * 1000);
+        setError(`Security Lockout: Too many failed PIN attempts. Wait ${res.remainingSec} seconds.`);
       } else {
         const newFails = failedAttempts + 1;
         setFailedAttempts(newFails);
@@ -456,67 +425,58 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setError('Security Lockout: 5 failed PIN attempts reached. Locked for 60 seconds.');
         } else {
           setError(
-            language === 'np'
-              ? `गलत डाक्टर पिन कोड। बाँकी प्रयास: ${5 - newFails}।`
-              : `Incorrect PIN for ${selectedDoctorForAuth.name}. Attempts remaining: ${5 - newFails}.`
+            res.error ||
+              (language === 'np'
+                ? `गलत डाक्टर पिन कोड। बाँकी प्रयास: ${5 - newFails}।`
+                : `Incorrect PIN for ${selectedDoctorForAuth.name}. Attempts remaining: ${5 - newFails}.`)
           );
         }
       }
-    }, 350);
+    } catch (err: any) {
+      setError(err?.message || 'Doctor authentication failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // Dispatch Doctor PIN Reset via Email to nepal.parajuli.77@gmail.com
-  const handleSendDocReset = () => {
-    if (!selectedDoctorForAuth) return;
-    const code = Math.floor(1000 + Math.random() * 9000).toString();
-    setDocGeneratedCode(code);
-    setDocResetSent(true);
-    setError('');
-
-    addActivityLog({
-      actorType: 'doctor',
-      actorName: selectedDoctorForAuth.name,
-      action: 'Doctor PIN Reset Requested',
-      category: 'security',
-      details: `Temporary verification code (${code}) dispatched to nepal.parajuli.77@gmail.com for ${selectedDoctorForAuth.name} (${selectedDoctorForAuth.nmc_number}).`,
-      status: 'completed',
-      targetEmail: 'nepal.parajuli.77@gmail.com'
-    });
-  };
-
-  const handleConfirmDocReset = (e: React.FormEvent) => {
+  // First-Run Practitioner PIN Setup
+  const handleDoctorClaimPinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDoctorForAuth) return;
-
-    if (docResetCode.trim() !== docGeneratedCode) {
-      setError('Invalid verification token. Please check the code sent to nepal.parajuli.77@gmail.com.');
-      return;
-    }
-
-    if (newDocPin.trim().length < 4) {
-      setError('PIN must be at least 4 digits.');
-      return;
-    }
-
-    selectedDoctorForAuth.pin = newDocPin.trim();
-
-    // Persist doctor PIN
-    try {
-      const savedDocs = localStorage.getItem('telemed_doctors');
-      if (savedDocs) {
-        const parsed = JSON.parse(savedDocs) as Doctor[];
-        const updated = parsed.map((d) => (d.id === selectedDoctorForAuth.id ? { ...d, pin: newDocPin.trim() } : d));
-        localStorage.setItem('telemed_doctors', JSON.stringify(updated));
-      }
-    } catch (err) {
-      console.warn(err);
-    }
-
-    setSuccessMsg(`PIN reset successful for ${selectedDoctorForAuth.name}! You can now sign in.`);
-    setShowDocResetModal(false);
-    setDocResetSent(false);
-    setDoctorPinInput(newDocPin.trim());
     setError('');
+
+    const pinVal = doctorClaimPin.trim();
+    if (pinVal.length < 4 || pinVal.length > 16) {
+      setError('Practitioner PIN must be between 4 and 16 characters.');
+      return;
+    }
+    if (pinVal !== doctorClaimPinConfirm.trim()) {
+      setError('PINs do not match.');
+      return;
+    }
+
+    setLoading(true);
+    triggerHaptic('medium');
+    try {
+      const res = await api.doctorClaimPin(selectedDoctorForAuth.id, pinVal);
+      if (res.success && res.user) {
+        triggerHaptic('success');
+        setDoctorClaimMode(false);
+        setSuccessMsg('');
+        const verifiedDoc = res.doctor || selectedDoctorForAuth;
+        if (onDoctorLoginSuccess) {
+          onDoctorLoginSuccess(verifiedDoc, res.user);
+        } else {
+          onLoginSuccess(res.user);
+        }
+      } else {
+        setError(res.error || 'Failed to configure practitioner PIN.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to set practitioner PIN.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Comprehensive Patient Registration Submit with Server Database Persistence
@@ -534,8 +494,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    if (!patPassword.trim() || patPassword.length < 4) {
-      setError('Password must be at least 4 characters long.');
+    if (!patPassword.trim() || patPassword.length < 8) {
+      setError('Password must be at least 8 characters long.');
       return;
     }
 
@@ -714,9 +674,85 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 1: STANDARD LOGIN */}
+        {/* TAB 1: STANDARD LOGIN OR FIRST-RUN CLAIM */}
         {/* ========================================================================= */}
-        {activeTab === 'login' && (
+        {activeTab === 'login' && claimMode && (
+          <form onSubmit={handleClaimAccountSubmit} className="space-y-3.5 text-xs">
+            <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 text-indigo-900 dark:text-indigo-200">
+              <p className="font-bold">
+                {claimMode.type === 'admin'
+                  ? 'First-Time System Administrator Setup'
+                  : `Activate Account (${claimMode.identifier})`}
+              </p>
+              <p className="text-[11px] opacity-90 mt-0.5">
+                Choose a strong password (minimum 8 characters) to secure this account.
+              </p>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
+                New Password (min 8 chars) *
+              </label>
+              <div className="relative">
+                <input
+                  type={showClaimPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={claimPassword}
+                  onChange={(e) => setClaimPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowClaimPassword(!showClaimPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showClaimPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
+                Confirm New Password *
+              </label>
+              <input
+                type={showClaimPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={claimConfirmPassword}
+                onChange={(e) => setClaimConfirmPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setClaimMode(null);
+                  setError('');
+                  setSuccessMsg('');
+                }}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-md cursor-pointer flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{loading ? 'Securing...' : 'Save Password & Sign In'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {activeTab === 'login' && !claimMode && (
           <form onSubmit={handleLoginSubmit} className="space-y-3.5 text-xs">
 
             <div>
@@ -861,13 +897,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-2.5 pt-1 border-t border-blue-200 dark:border-blue-800">
-                    {recoveryFallbackCode && (
-                      <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200">
-                        <span className="font-bold">Emergency Verification Code: </span>
-                        <span className="font-mono font-bold text-xs bg-amber-200 dark:bg-amber-900 px-1.5 py-0.5 rounded">{recoveryFallbackCode}</span>
-                      </div>
-                    )}
-
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Enter 6-Digit OTP Code:
@@ -885,14 +914,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          New Password:
+                          New Password (min 8):
                         </label>
                         <div className="relative">
                           <input
                             type={showRecoveryNewPassword ? 'text' : 'password'}
                             value={recoveryNewPassword}
                             onChange={(e) => setRecoveryNewPassword(e.target.value)}
-                            placeholder="Min 6 chars"
+                            placeholder="Min 8 chars"
                             className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
                           />
                           <button
@@ -1079,166 +1108,196 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </>
             ) : (
-              /* Doctor PIN Entry Form (NO PLAINTEXT PIN SHOWN) */
-              <form onSubmit={handleDoctorEnterSubmit} className="space-y-3.5">
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-sm shadow-xs shrink-0">
-                      {selectedDoctorForAuth.name.replace('Dr. ', '').charAt(0)}
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-slate-900 dark:text-white">
-                        {selectedDoctorForAuth.name}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        NMC: <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">{selectedDoctorForAuth.nmc_number}</span> • {selectedDoctorForAuth.hospital}
-                      </div>
-                      <div className="mt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleVerifyDoctorNmc(selectedDoctorForAuth.nmc_number)}
-                          className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800 transition-colors cursor-pointer"
-                        >
-                          <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                          <span>{isVerifyingNmc ? 'Verifying...' : 'Verify NMC License'}</span>
-                        </button>
-                      </div>
-                    </div>
+              /* Doctor PIN Entry or First-Run PIN Claim Form */
+              doctorClaimMode ? (
+                <form onSubmit={handleDoctorClaimPinSubmit} className="space-y-3.5">
+                  <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-blue-900 dark:text-blue-200">
+                    <p className="font-bold">Set Initial Practitioner PIN — {selectedDoctorForAuth.name}</p>
+                    <p className="text-[11px] mt-0.5">
+                      Choose a personal 4–16 character PIN to protect your clinical workspace.
+                    </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedDoctorForAuth(null);
-                      setDoctorPinInput('');
-                      setError('');
-                      setShowDocResetModal(false);
-                    }}
-                    className="text-xs text-blue-600 hover:underline font-bold cursor-pointer"
-                  >
-                    Change
-                  </button>
-                </div>
+                  <div>
+                    <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
+                      New Security PIN *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={4}
+                      maxLength={16}
+                      value={doctorClaimPin}
+                      onChange={(e) => setDoctorClaimPin(e.target.value)}
+                      placeholder="••••"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1120] text-center font-mono font-bold text-base tracking-widest text-slate-900 dark:text-white"
+                    />
+                  </div>
 
-                {!showDocResetModal ? (
-                  <>
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="font-bold text-slate-800 dark:text-slate-200">
-                          Enter Doctor Security PIN *
-                        </label>
-                        <span className="text-[10px] text-slate-400">Masked for privacy</span>
+                  <div>
+                    <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
+                      Confirm Security PIN *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={4}
+                      maxLength={16}
+                      value={doctorClaimPinConfirm}
+                      onChange={(e) => setDoctorClaimPinConfirm(e.target.value)}
+                      placeholder="••••"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1120] text-center font-mono font-bold text-base tracking-widest text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDoctorClaimMode(false);
+                        setError('');
+                        setSuccessMsg('');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs cursor-pointer"
+                    >
+                      {loading ? 'Saving...' : 'Save PIN & Enter Workspace'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleDoctorEnterSubmit} className="space-y-3.5">
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-sm shadow-xs shrink-0">
+                        {selectedDoctorForAuth.name.replace('Dr. ', '').charAt(0)}
                       </div>
-                      <div className="relative">
-                        <input
-                          type={showDoctorPin ? 'text' : 'password'}
-                          required
-                          maxLength={6}
-                          autoFocus
-                          value={doctorPinInput}
-                          onChange={(e) => setDoctorPinInput(e.target.value)}
-                          placeholder="••••"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1120] text-center font-mono font-bold text-base tracking-widest text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowDoctorPin(!showDoctorPin)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                        >
-                          {showDoctorPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
+                      <div>
+                        <div className="font-bold text-sm text-slate-900 dark:text-white">
+                          {selectedDoctorForAuth.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          NMC: <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">{selectedDoctorForAuth.nmc_number}</span> • {selectedDoctorForAuth.hospital}
+                        </div>
+                        <div className="mt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyDoctorNmc(selectedDoctorForAuth.nmc_number)}
+                            className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800 transition-colors cursor-pointer"
+                          >
+                            <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                            <span>{isVerifyingNmc ? 'Verifying...' : 'Verify NMC License'}</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
 
                     <button
-                      type="submit"
-                      disabled={loading || !doctorPinInput.trim()}
-                      className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white font-bold text-xs shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all min-h-[42px]"
+                      type="button"
+                      onClick={() => {
+                        setSelectedDoctorForAuth(null);
+                        setDoctorPinInput('');
+                        setDoctorClaimMode(false);
+                        setError('');
+                        setShowDocResetModal(false);
+                      }}
+                      className="text-xs text-blue-600 hover:underline font-bold cursor-pointer"
                     >
-                      {loading ? (
-                        <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        <>
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>Enter as {selectedDoctorForAuth.name}</span>
-                        </>
-                      )}
+                      Change
                     </button>
+                  </div>
 
-                    <div className="flex items-center justify-between text-[11px] pt-1 text-slate-500">
-                      <span>Forgot Doctor PIN?</span>
+                  {!showDocResetModal ? (
+                    <>
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="font-bold text-slate-800 dark:text-slate-200">
+                            Enter Doctor Security PIN *
+                          </label>
+                          <span className="text-[10px] text-slate-400">Server verified</span>
+                        </div>
+                        <div className="relative">
+                          <input
+                            type={showDoctorPin ? 'text' : 'password'}
+                            required
+                            maxLength={16}
+                            autoFocus
+                            value={doctorPinInput}
+                            onChange={(e) => setDoctorPinInput(e.target.value)}
+                            placeholder="••••"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1120] text-center font-mono font-bold text-base tracking-widest text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowDoctorPin(!showDoctorPin)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                          >
+                            {showDoctorPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
                       <button
-                        type="button"
-                        onClick={() => {
-                          setShowDocResetModal(true);
-                          handleSendDocReset();
-                        }}
-                        className="text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
+                        type="submit"
+                        disabled={loading}
+                        className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white font-bold text-xs shadow-md shadow-blue-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all min-h-[42px]"
                       >
-                        Reset via Email (nepal.parajuli.77@gmail.com)
+                        {loading ? (
+                          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <>
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>
+                              {selectedDoctorForAuth.pinConfigured === false
+                                ? `Set Initial PIN & Enter`
+                                : `Enter as ${selectedDoctorForAuth.name}`}
+                            </span>
+                          </>
+                        )}
                       </button>
-                    </div>
-                  </>
-                ) : (
-                  /* Forgot PIN / Reset via Email Form */
-                  <div className="p-4 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 space-y-3 animate-in fade-in">
-                    <div className="flex items-center gap-2 text-blue-900 dark:text-blue-200 font-bold">
-                      <Mail className="w-4 h-4 text-blue-600" />
-                      <span>Email PIN Reset Dispatched</span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                      A one-time verification token was dispatched to <b className="text-blue-600 font-mono">nepal.parajuli.77@gmail.com</b> for {selectedDoctorForAuth.name}.
-                    </p>
 
-                    <div>
-                      <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                        4-Digit Verification Token *
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={6}
-                        required
-                        value={docResetCode}
-                        onChange={(e) => setDocResetCode(e.target.value)}
-                        placeholder="e.g. 4-digit code"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1120] text-center font-mono font-bold text-slate-900 dark:text-white"
-                      />
-                    </div>
+                      <div className="flex items-center justify-between text-[11px] pt-1 text-slate-500">
+                        <span>Forgot Doctor PIN?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowDocResetModal(true);
+                            setError('');
+                          }}
+                          className="text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
+                        >
+                          Administrator PIN Reset Help
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="p-4 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 space-y-3 animate-in fade-in">
+                      <div className="flex items-center gap-2 text-blue-900 dark:text-blue-200 font-bold">
+                        <Mail className="w-4 h-4 text-blue-600" />
+                        <span>Administrator PIN Reset Required</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                        For clinical security, practitioner PIN resets must be issued by an authenticated System Administrator from the Admin Console. Contact{' '}
+                        <span className="font-mono font-bold text-blue-700 dark:text-blue-300">nepal.parajuli.77@gmail.com</span> to issue a new PIN for {selectedDoctorForAuth.name}.
+                      </p>
 
-                    <div>
-                      <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                        Set New Practitioner PIN *
-                      </label>
-                      <input
-                        type="password"
-                        maxLength={6}
-                        required
-                        value={newDocPin}
-                        onChange={(e) => setNewDocPin(e.target.value)}
-                        placeholder="••••"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1120] text-center font-mono font-bold text-slate-900 dark:text-white"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => setShowDocResetModal(false)}
-                        className="flex-1 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
+                        className="w-full py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
                       >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleConfirmDocReset}
-                        className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs cursor-pointer"
-                      >
-                        Save New PIN
+                        Back to PIN Sign-In
                       </button>
                     </div>
-                  </div>
-                )}
-              </form>
+                  )}
+                </form>
+              )
             )}
           </div>
         )}

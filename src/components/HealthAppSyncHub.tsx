@@ -36,6 +36,7 @@ import {
   parseSamsungHealthFile,
 } from '../services/healthAppSyncService';
 import { triggerHaptic } from '../utils/haptics';
+import { api } from '../services/api';
 
 interface HealthAppSyncHubProps {
   currentUser: User | null;
@@ -122,6 +123,8 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
   });
   const [committingEco, setCommittingEco] = useState<HealthAppEcosystem | null>(null);
   const [checkingBridge, setCheckingBridge] = useState(false);
+  const [syncKey, setSyncKey] = useState<string | null>(null);
+  const [rotatingSyncKey, setRotatingSyncKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
@@ -142,30 +145,40 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
   useEffect(() => {
     reloadLocalState();
 
-    // Quietly pull any queued companion sync readings sent from phone shortcuts/Health Connect
     let cancelled = false;
-    fetchPendingMobileSync({
-      userId,
-      currentUser,
-      onUpdateUserVitals,
-    })
-      .then((res) => {
-        if (!cancelled && res.newCount > 0) {
-          reloadLocalState();
-          const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-          if (saved && onVitalsSynced) {
-            onVitalsSynced(JSON.parse(saved));
-          }
-          setFeedback({
-            type: 'success',
-            text:
-              language === 'np'
-                ? `मोबाइल हेल्थ एपबाट ${res.newCount} नयाँ रिडिङ सिंक भयो।`
-                : `Synced ${res.newCount} new reading${res.newCount > 1 ? 's' : ''} from mobile health bridge.`,
-          });
+    if (api.getAuthToken()) {
+      api.getSyncKey(userId).then((res) => {
+        if (!cancelled && res.success && res.syncKey) {
+          setSyncKey(res.syncKey);
         }
+      });
+
+      // Quietly pull any queued companion sync readings sent from phone shortcuts/Health Connect
+      fetchPendingMobileSync({
+        userId,
+        currentUser,
+        onUpdateUserVitals,
       })
-      .catch(() => {});
+        .then((res) => {
+          if (!cancelled && res.newCount > 0) {
+            reloadLocalState();
+            const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+            if (saved && onVitalsSynced) {
+              onVitalsSynced(JSON.parse(saved));
+            }
+            setFeedback({
+              type: 'success',
+              text:
+                language === 'np'
+                  ? `मोबाइल हेल्थ एपबाट ${res.newCount} नयाँ रिडिङ सिंक भयो।`
+                  : `Synced ${res.newCount} new reading${res.newCount > 1 ? 's' : ''} from mobile health bridge.`,
+            });
+          }
+        })
+        .catch(() => {});
+    } else {
+      setSyncKey(null);
+    }
 
     const handleExternalUpdate = () => {
       reloadLocalState();
@@ -175,7 +188,7 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
       cancelled = true;
       window.removeEventListener('xenon-vitals-updated', handleExternalUpdate);
     };
-  }, [userId]);
+  }, [userId, currentUser?.id]);
 
   const showStatusFeedback = (type: 'success' | 'error' | 'info', text: string) => {
     setFeedback({ type, text });
@@ -371,7 +384,36 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
     }
   };
 
+  const handleRotateSyncKey = async () => {
+    if (!api.getAuthToken()) {
+      showStatusFeedback('info', 'Sign in to generate or rotate your mobile health sync key.');
+      return;
+    }
+    setRotatingSyncKey(true);
+    try {
+      const res = await api.rotateSyncKey(userId);
+      if (res.success && res.syncKey) {
+        setSyncKey(res.syncKey);
+        triggerHaptic('success');
+        showStatusFeedback('success', 'Mobile health x-sync-key rotated.');
+      } else {
+        showStatusFeedback('error', res.error || 'Unable to rotate sync key.');
+      }
+    } catch (err: any) {
+      showStatusFeedback('error', err?.message || 'Unable to rotate sync key.');
+    } finally {
+      setRotatingSyncKey(false);
+    }
+  };
+
   const handleCheckMobileSync = async () => {
+    if (!api.getAuthToken()) {
+      showStatusFeedback(
+        'info',
+        'Please sign in to your patient account to check mobile health bridge readings.'
+      );
+      return;
+    }
     setCheckingBridge(true);
     triggerHaptic('light');
     try {
@@ -574,6 +616,39 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
                 </div>
                 <div className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-800 dark:text-slate-200 truncate">
                   {bridgeEndpoint}
+                </div>
+              </div>
+
+              {/* Per-User Companion Header Key (x-sync-key) */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                  <span className="font-semibold">
+                    Header <code className="font-mono text-sky-700 dark:text-sky-400">x-sync-key</code>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {syncKey && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(`${eco}_synckey`, syncKey)}
+                        className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {copiedKey === `${eco}_synckey` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedKey === `${eco}_synckey` ? 'Key Copied' : 'Copy Key'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleRotateSyncKey}
+                      disabled={rotatingSyncKey}
+                      className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${rotatingSyncKey ? 'animate-spin' : ''}`} />
+                      <span>Rotate Key</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate">
+                  {syncKey ? `${syncKey.slice(0, 8)}••••••••${syncKey.slice(-6)}` : 'Sign in to reveal your companion x-sync-key'}
                 </div>
               </div>
 

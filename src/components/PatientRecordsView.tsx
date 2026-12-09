@@ -36,6 +36,7 @@ import { EditProfileModal } from './EditProfileModal';
 import { GoogleCalendarView } from './GoogleCalendarView';
 import { createCalendarAppointmentEvent } from '../services/calendarService';
 import { triggerHaptic } from '../utils/haptics';
+import { api } from '../services/api';
 
 interface PatientRecordsViewProps {
   appointments: Appointment[];
@@ -131,11 +132,9 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
           onUpdateAppointment(updatedApt);
         }
 
-        fetch('/api/appointments', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updatedApt)
-        }).catch(() => {});
+        if (api.getAuthToken()) {
+          api.createAppointment(updatedApt).catch(() => {});
+        }
       }
     } catch (err: any) {
       console.warn('Google Calendar sync error:', err);

@@ -65,6 +65,14 @@ export default function App() {
   const initialUrl = useMemo(() => parseCurrentUrl(), []);
 
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    // Only restore cached profile if an active in-memory Bearer token exists
+    if (!api.getAuthToken()) {
+      try {
+        localStorage.removeItem('telemed_current_user');
+        localStorage.removeItem('xenon_logged_doctor_id');
+      } catch {}
+      return null;
+    }
     try {
       const saved = localStorage.getItem('telemed_current_user');
       if (saved) {
@@ -80,7 +88,10 @@ export default function App() {
     if (initialUrl.tab) {
       return initialUrl.tab;
     }
-    return currentUser ? 'dashboard' : 'xenon';
+    if (currentUser?.role === 'patient') {
+      return 'dashboard';
+    }
+    return 'xenon';
   });
   const [language, setLanguage] = useState<Language>(() => initialUrl.lang || 'en');
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -185,19 +196,8 @@ export default function App() {
     return INITIAL_HOSPITALS;
   });
 
-  // Sync authoritative user database on mount and listen for real-time events
+  // Sync public directories on mount and authenticated user directory when developer signs in
   useEffect(() => {
-    api.getUsers().then((dbUsers) => {
-      if (Array.isArray(dbUsers) && dbUsers.length > 0) {
-        setUsers(dbUsers);
-        // Preserve local currentUser profile edits (source of truth) and sync up to server
-        if (currentUser) {
-          api.updateUser(currentUser.id, currentUser).catch(() => {});
-        }
-      }
-    });
-
-    // Hydrate authoritative hospitals list from database
     api.getHospitals().then((dbHospitals) => {
       if (Array.isArray(dbHospitals) && dbHospitals.length > 0) {
         setHospitals(dbHospitals);
@@ -207,20 +207,11 @@ export default function App() {
       }
     });
 
-    const handleExternalUserUpdate = () => {
-      api.getUsers().then((dbUsers) => {
-        if (Array.isArray(dbUsers) && dbUsers.length > 0) {
-          setUsers(dbUsers);
-          const cached = localStorage.getItem('telemed_current_user');
-          if (cached) {
-            try {
-              const parsed = JSON.parse(cached);
-              setCurrentUser(parsed);
-            } catch {}
-          }
-        }
-      });
-    };
+    api.getDoctors().then((dbDoctors) => {
+      if (Array.isArray(dbDoctors) && dbDoctors.length > 0) {
+        setDoctors(dbDoctors);
+      }
+    });
 
     const handleExternalHospitalsUpdate = () => {
       api.getHospitals().then((dbHospitals) => {
@@ -230,13 +221,36 @@ export default function App() {
       });
     };
 
-    window.addEventListener('xenon-user-updated', handleExternalUserUpdate);
     window.addEventListener('xenon-hospitals-updated', handleExternalHospitalsUpdate);
     return () => {
-      window.removeEventListener('xenon-user-updated', handleExternalUserUpdate);
       window.removeEventListener('xenon-hospitals-updated', handleExternalHospitalsUpdate);
     };
   }, []);
+
+  useEffect(() => {
+    if (!api.getAuthToken() || currentUser?.role !== 'developer') {
+      return;
+    }
+    api.getUsers().then((dbUsers) => {
+      if (Array.isArray(dbUsers) && dbUsers.length > 0) {
+        setUsers(dbUsers);
+      }
+    });
+
+    const handleExternalUserUpdate = () => {
+      if (!api.getAuthToken() || currentUser?.role !== 'developer') return;
+      api.getUsers().then((dbUsers) => {
+        if (Array.isArray(dbUsers) && dbUsers.length > 0) {
+          setUsers(dbUsers);
+        }
+      });
+    };
+
+    window.addEventListener('xenon-user-updated', handleExternalUserUpdate);
+    return () => {
+      window.removeEventListener('xenon-user-updated', handleExternalUserUpdate);
+    };
+  }, [currentUser?.id, currentUser?.role]);
 
   // Track whether site has already been operated
   const [hasOperatedSite, setHasOperatedSite] = useState<boolean>(() => {
@@ -251,21 +265,17 @@ export default function App() {
     try {
       const saved = localStorage.getItem('telemed_doctors');
       if (saved) {
-        const parsed = JSON.parse(saved) as Doctor[];
-        // Sync unique individual PINs and official verified real NMC numbers
-        const synced = parsed.map((doc) => {
+        const parsed = JSON.parse(saved) as Array<Doctor & Record<string, any>>;
+        const sanitized = parsed.map((doc) => {
+          const copy = { ...doc };
+          delete copy.pin;
+          delete copy.pin_hash;
+          delete copy.pin_salt;
           const match = INITIAL_DOCTORS.find((d) => d.id === doc.id);
-          if (match) {
-            return {
-              ...doc,
-              nmc_number: match.nmc_number,
-              pin: (!doc.pin || doc.pin === '1234') ? match.pin : doc.pin
-            };
-          }
-          return doc;
+          return match ? { ...copy, nmc_number: match.nmc_number } : copy;
         });
-        localStorage.setItem('telemed_doctors', JSON.stringify(synced));
-        return synced;
+        localStorage.setItem('telemed_doctors', JSON.stringify(sanitized));
+        return sanitized;
       }
     } catch (e) {
       console.warn('Failed to parse cached doctors', e);
@@ -352,7 +362,7 @@ export default function App() {
     showToast(`Analyzed and archived report for ${newReport.test_name}!`);
   };
 
-  const handleAddDoctor = (newDoc: Doctor) => {
+  const handleAddDoctor = (newDoc: Doctor, initialPin?: string) => {
     setDoctors((prev) => {
       const updated = [newDoc, ...prev];
       try {
@@ -362,6 +372,9 @@ export default function App() {
       }
       return updated;
     });
+    if (api.getAuthToken()) {
+      api.saveDoctor(initialPin ? { ...newDoc, pin: initialPin } : newDoc).catch(() => {});
+    }
   };
 
   const handleUpdateDoctor = (updatedDoc: Doctor) => {
@@ -374,6 +387,9 @@ export default function App() {
       }
       return updated;
     });
+    if (api.getAuthToken()) {
+      api.saveDoctor(updatedDoc).catch(() => {});
+    }
   };
 
   const handleDeleteDoctor = (doctorId: string) => {
@@ -386,6 +402,9 @@ export default function App() {
       }
       return updated;
     });
+    if (api.getAuthToken()) {
+      api.deleteDoctor(doctorId).catch(() => {});
+    }
   };
 
   // Keep appointment statuses synced on schedule / mount
@@ -401,7 +420,7 @@ export default function App() {
     });
   }, []);
 
-  // Initialize Service Worker, Offline-to-Online Background Sync, and fetch state from backend
+  // Initialize Service Worker & Offline-to-Online Background Sync
   useEffect(() => {
     initBackgroundSync((msg) => {
       showToast(msg);
@@ -412,7 +431,6 @@ export default function App() {
         const raw = localStorage.getItem('telemed_appointments');
         if (raw) {
           const parsed = JSON.parse(raw);
-          // Sort chronologically (latest date & time first)
           const sorted = parsed.sort((a: Appointment, b: Appointment) => {
             if (a.date !== b.date) return b.date.localeCompare(a.date);
             return b.time.localeCompare(a.time);
@@ -425,48 +443,34 @@ export default function App() {
     };
 
     window.addEventListener('xenon_sync_completed', handleSyncComplete);
-
-    // Initial fetch from backend to keep in sync and prevent data from reverting to local defaults
-    const fetchBackendData = async () => {
-      try {
-        const res = await fetch('/api/appointments');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && Array.isArray(data.appointments)) {
-            setAppointments((prev) => {
-              const backendApts: Appointment[] = data.appointments;
-              const mergedMap = new Map<string, Appointment>();
-              
-              // Local items as baseline
-              prev.forEach((a) => mergedMap.set(a.id, a));
-              // Backend as source of truth
-              backendApts.forEach((a) => mergedMap.set(a.id, a));
-              
-              const merged = Array.from(mergedMap.values());
-              const synced = syncAppointmentStatuses(merged);
-              
-              // Sort chronologically (latest date & time first)
-              const sorted = synced.sort((a, b) => {
-                if (a.date !== b.date) return b.date.localeCompare(a.date);
-                return b.time.localeCompare(a.time);
-              });
-
-              localStorage.setItem('telemed_appointments', JSON.stringify(sorted));
-              return sorted;
-            });
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to sync initial appointments with backend:', err);
-      }
-    };
-
-    fetchBackendData();
-
     return () => {
       window.removeEventListener('xenon_sync_completed', handleSyncComplete);
     };
   }, []);
+
+  // Hydrate authenticated appointments from backend whenever session changes
+  useEffect(() => {
+    if (!api.getAuthToken() || !currentUser) return;
+
+    api.getAppointments().then((backendApts) => {
+      if (Array.isArray(backendApts) && backendApts.length > 0) {
+        setAppointments((prev) => {
+          const mergedMap = new Map<string, Appointment>();
+          prev.forEach((a) => mergedMap.set(a.id, a));
+          backendApts.forEach((a) => mergedMap.set(a.id, a));
+          const synced = syncAppointmentStatuses(Array.from(mergedMap.values()));
+          const sorted = synced.sort((a, b) => {
+            if (a.date !== b.date) return b.date.localeCompare(a.date);
+            return b.time.localeCompare(a.time);
+          });
+          try {
+            localStorage.setItem('telemed_appointments', JSON.stringify(sorted));
+          } catch {}
+          return sorted;
+        });
+      }
+    });
+  }, [currentUser?.id]);
 
   // Modal States
   const [bookModalOpen, setBookModalOpen] = useState(false);
@@ -532,7 +536,7 @@ export default function App() {
   // Enforce role-based landing on role change or invalid active route
   useEffect(() => {
     if (currentUser?.role === 'developer') {
-      const adminAllowed = ['developer', 'xenon', 'emergency'];
+      const adminAllowed = ['developer', 'xenon', 'emergency', 'locationMedevac', 'doctors', 'hospitals', 'offlineGuide'];
       if (!adminAllowed.includes(currentTab)) {
         setCurrentTab('developer');
         syncUrlWithState('developer', { lang: language });
@@ -619,7 +623,7 @@ export default function App() {
     }
 
     if (currentUser.role === 'developer') {
-      const adminAllowed = ['developer', 'xenon', 'emergency'];
+      const adminAllowed = ['developer', 'xenon', 'emergency', 'locationMedevac', 'doctors', 'hospitals', 'offlineGuide'];
       if (!adminAllowed.includes(tab)) {
         showToast('Admin accounts are dedicated strictly to system operations & monitoring.');
         setCurrentTab('developer');
@@ -817,6 +821,7 @@ export default function App() {
     } catch (e) {
       console.warn(e);
     }
+    api.logout().catch(() => {});
     firebaseLogout().catch(() => {});
     setCurrentTab('xenon');
     setAuthModalOpen(false);
@@ -862,14 +867,11 @@ export default function App() {
       const updated = prev.map((apt) => {
         if (apt.id === appointmentId) {
           const cancelledApt = { ...apt, status: 'Cancelled' as const };
-          // Immediately POST the cancellation to the backend database
-          fetch('/api/appointments', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(cancelledApt)
-          }).catch((err) => {
-            console.warn('Failed to sync cancelled appointment with backend:', err);
-          });
+          if (api.getAuthToken()) {
+            api.createAppointment(cancelledApt).catch((err) => {
+              console.warn('Failed to sync cancelled appointment with backend:', err);
+            });
+          }
           return cancelledApt;
         }
         return apt;
@@ -1026,14 +1028,11 @@ export default function App() {
                   return updated;
                 });
                 
-                // Immediately POST the updated appointment to the backend database
-                fetch('/api/appointments', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(updatedApt)
-                }).catch((err) => {
-                  console.warn('Failed to sync updated appointment with backend:', err);
-                });
+                if (api.getAuthToken()) {
+                  api.createAppointment(updatedApt).catch((err) => {
+                    console.warn('Failed to sync updated appointment with backend:', err);
+                  });
+                }
               }}
             />
           )}
@@ -1097,14 +1096,11 @@ export default function App() {
                      return updated;
                    });
 
-                   // Immediately POST the updated appointment to the backend database
-                   fetch('/api/appointments', {
-                     method: 'POST',
-                     headers: { 'Content-Type': 'application/json' },
-                     body: JSON.stringify(updatedApt)
-                   }).catch((err) => {
-                     console.warn('Failed to sync updated appointment with backend:', err);
-                   });
+                   if (api.getAuthToken()) {
+                     api.createAppointment(updatedApt).catch((err) => {
+                       console.warn('Failed to sync updated appointment with backend:', err);
+                     });
+                   }
 
                    showToast(`Appointment #${updatedApt.id.toUpperCase()} updated successfully!`);
                  }}
