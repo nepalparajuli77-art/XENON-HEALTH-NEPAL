@@ -27,6 +27,17 @@ import {
   type AuthenticatedRequest,
   type SessionPayload
 } from './src/middleware/auth';
+import {
+  dispatchSystemEmail,
+  getEmailRuntimeConfig,
+  buildWelcomeEmailHtml,
+  buildGmailLinkedEmailHtml,
+  buildSecurityAlertEmailHtml,
+  buildOtpRecoveryEmailHtml,
+  buildAppointmentEmailHtml,
+  buildAdminTestEmailHtml,
+  type EmailDispatchLog
+} from './server/emailService';
 import type { SitemapConfigState, SitemapCustomRoute } from './src/types';
 
 dotenv.config();
@@ -51,19 +62,34 @@ app.disable('x-powered-by');
 
 // 2. HTTP Security Headers Middleware
 app.use((req, res, next) => {
-  // Prevent MIME-sniffing
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  // XSS protection for older browsers
   res.setHeader('X-XSS-Protection', '1; mode=block');
-  // Referrer Policy
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  // HTTP Strict Transport Security (HSTS)
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
-  // Restrict sensitive hardware features
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
-  // Anti-Clickjacking & Prefetch Control
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'self' https://aistudio.google.com https://*.google.com",
+      "img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.googleusercontent.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://maps.googleapis.com https://maps.gstatic.com https://www.gstatic.com",
+      "connect-src 'self' https://*.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://nmc.org.np https://maps.googleapis.com",
+      "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com"
+    ].join('; ')
+  );
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Download-Options', 'noopen');
+
+  const lowerPath = req.path.toLowerCase();
+  if (lowerPath.startsWith('/api/') || lowerPath === '/developer' || lowerPath.startsWith('/developer/')) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  }
   next();
 });
 
@@ -536,6 +562,7 @@ export interface DatabaseSchema {
   messages: any[];
   syncLogs: any[];
   securityAuditLogs: SecurityAuditLog[];
+  emailDispatchLogs?: EmailDispatchLog[];
   failedLoginAttempts: Record<string, { count: number; lockedUntil: number }>;
   sitemapConfig?: SitemapConfigState;
   lastUpdated: string;
@@ -696,6 +723,7 @@ function loadDatabase(): DatabaseSchema {
         messages: Array.isArray(parsed.messages) ? parsed.messages : [],
         syncLogs: Array.isArray(parsed.syncLogs) ? parsed.syncLogs : [],
         securityAuditLogs: Array.isArray(parsed.securityAuditLogs) ? parsed.securityAuditLogs : [],
+        emailDispatchLogs: Array.isArray(parsed.emailDispatchLogs) ? parsed.emailDispatchLogs : [],
         failedLoginAttempts: parsed.failedLoginAttempts && typeof parsed.failedLoginAttempts === 'object' ? parsed.failedLoginAttempts : {},
         sitemapConfig:
           parsed.sitemapConfig && typeof parsed.sitemapConfig === 'object'
@@ -723,6 +751,7 @@ function loadDatabase(): DatabaseSchema {
     messages: [],
     syncLogs: [],
     securityAuditLogs: [],
+    emailDispatchLogs: [],
     failedLoginAttempts: {},
     sitemapConfig: defaultSitemapConfig(),
     lastUpdated: new Date().toISOString()
@@ -877,6 +906,101 @@ function logSecurityEvent(ip: string, event: SecurityAuditLog['event'], actor: s
   saveDatabase(serverDb);
 }
 
+function recordEmailDispatchLog(entry: EmailDispatchLog) {
+  if (!Array.isArray(serverDb.emailDispatchLogs)) {
+    serverDb.emailDispatchLogs = [];
+  }
+  serverDb.emailDispatchLogs.unshift(entry);
+  if (serverDb.emailDispatchLogs.length > 250) {
+    serverDb.emailDispatchLogs = serverDb.emailDispatchLogs.slice(0, 250);
+  }
+  saveDatabase(serverDb);
+}
+
+// Cached Google x509 public certs for cryptographic verification of Firebase ID tokens (RS256)
+let cachedGoogleCerts: Record<string, string> = {};
+let cachedGoogleCertsExpiresAt = 0;
+
+async function getGoogleSecureTokenCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (now < cachedGoogleCertsExpiresAt && Object.keys(cachedGoogleCerts).length > 0) {
+    return cachedGoogleCerts;
+  }
+  const certRes = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
+  if (!certRes.ok) {
+    throw new Error('Unable to fetch Google public verification certificates');
+  }
+  const cacheHeader = certRes.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheHeader.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
+  const certs = (await certRes.json()) as Record<string, string>;
+  cachedGoogleCerts = certs;
+  cachedGoogleCertsExpiresAt = now + Math.max(60000, ttlMs);
+  return certs;
+}
+
+async function verifyFirebaseGoogleIdToken(idToken: string): Promise<{
+  uid: string;
+  email: string;
+  name: string;
+  emailVerified: boolean;
+} | null> {
+  if (!idToken || typeof idToken !== 'string') return null;
+  const parts = idToken.trim().split('.');
+  if (parts.length !== 3) return null;
+
+  try {
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+
+    if (header?.alg !== 'RS256' || typeof header?.kid !== 'string') {
+      return null;
+    }
+
+    const certs = await getGoogleSecureTokenCerts();
+    const certPem = certs[header.kid];
+    if (!certPem) {
+      return null;
+    }
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${parts[0]}.${parts[1]}`);
+    verifier.end();
+
+    const sigBuf = Buffer.from(parts[2], 'base64url');
+    if (!verifier.verify(certPem, sigBuf)) {
+      return null;
+    }
+
+    const expectedProjectId = (process.env.VITE_FIREBASE_PROJECT_ID || 'thematic-valve-td2jw').trim();
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      payload?.aud !== expectedProjectId ||
+      payload?.iss !== `https://securetoken.google.com/${expectedProjectId}` ||
+      typeof payload?.exp !== 'number' ||
+      payload.exp <= nowSec ||
+      typeof payload?.iat !== 'number' ||
+      payload.iat > nowSec + 300 ||
+      typeof payload?.sub !== 'string' ||
+      !payload.sub.trim() ||
+      typeof payload?.email !== 'string' ||
+      !isValidEmailAddress(payload.email) ||
+      payload.email_verified !== true
+    ) {
+      return null;
+    }
+
+    return {
+      uid: payload.sub.trim(),
+      email: payload.email.trim().toLowerCase(),
+      name: String(payload.name || payload.email.split('@')[0] || 'Patient').trim().slice(0, 120),
+      emailVerified: true
+    };
+  } catch {
+    return null;
+  }
+}
+
 // ----------------------------------------------------------------------------
 // AUTH & USER APIS WITH SIGNED BEARER SESSIONS & RBAC
 // ----------------------------------------------------------------------------
@@ -891,6 +1015,181 @@ app.get('/api/auth/admin-status', (req, res) => {
     configured: Boolean(envPasscode) || hasPasswordHash,
     claimed: hasPasswordHash,
     envConfigured: Boolean(envPasscode)
+  });
+});
+
+// Strict Per-Entry Admin Password Verification Gate (Required each time entering Admin Console)
+app.post('/api/auth/admin-unlock', rateLimitMiddleware(20, 60000), (req, res) => {
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+  const cleanPwd = String(req.body?.password || '').trim();
+
+  let devUser = serverDb.users.find((u) => u.username === 'developer');
+  if (!devUser) {
+    devUser = { ...INITIAL_SERVER_USERS[1] };
+    serverDb.users.push(devUser);
+    saveDatabase(serverDb);
+  }
+
+  const envPasscode = (process.env.DEVELOPER_PASSCODE || '').trim();
+  const hasConfiguredCredential = Boolean(envPasscode) || Boolean(devUser.password_hash);
+  if (!hasConfiguredCredential) {
+    return res.status(401).json({
+      success: false,
+      error: 'Administrator password is not configured yet. Create a strong password (min 8 chars) to protect admin access.',
+      requiresAdminClaim: true
+    });
+  }
+
+  if (!cleanPwd) {
+    return res.status(400).json({
+      success: false,
+      error: 'Administrator password is required every time you enter the Admin Console.'
+    });
+  }
+
+  const lockout = checkBruteForceLockout('developer', ip);
+  if (lockout.locked) {
+    return res.status(429).json({
+      success: false,
+      error: `Security Lockout Active. Try again in ${lockout.remainingSec} seconds.`,
+      retryAfterSec: lockout.remainingSec
+    });
+  }
+
+  const envMatches = envPasscode ? timingSafeSecretCompare(cleanPwd, envPasscode) : false;
+  const hashMatches =
+    devUser.password_hash && devUser.password_salt
+      ? verifyPassword(cleanPwd, devUser.password_hash, devUser.password_salt)
+      : false;
+
+  if (!envMatches && !hashMatches) {
+    const attempt = recordFailedLogin('developer', ip);
+    return res.status(401).json({
+      success: false,
+      error: attempt.locked
+        ? `Admin access locked due to 5 failed attempts. Wait ${attempt.remainingSec}s.`
+        : `Invalid administrator password. ${attempt.attemptsLeft} attempts remaining.`,
+      attemptsLeft: attempt.attemptsLeft,
+      locked: attempt.locked
+    });
+  }
+
+  clearFailedLogin('developer', ip);
+  logSecurityEvent(ip, 'LOGIN_SUCCESS', 'developer', 'info', 'Administrator password challenge verified.');
+
+  const { token, expiresAt } = issueSessionToken({
+    userId: devUser.id,
+    username: devUser.username,
+    role: 'developer'
+  });
+
+  return res.json({
+    success: true,
+    user: sanitizePublicUser(devUser),
+    token,
+    expiresAt,
+    unlockedAt: new Date().toISOString()
+  });
+});
+
+// Open "Continue with Google" Sign-In (Works for ANY Google user with zero allowlisting)
+app.post('/api/auth/google', rateLimitMiddleware(30, 60000), async (req, res) => {
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+
+  if (!idToken) {
+    return res.status(400).json({ success: false, error: 'Google ID token is required.' });
+  }
+
+  const verified = await verifyFirebaseGoogleIdToken(idToken);
+  if (!verified) {
+    logSecurityEvent(ip, 'TAMPER_ALERT', 'google_oauth', 'warning', 'Rejected invalid or expired Google Firebase ID token.');
+    return res.status(401).json({
+      success: false,
+      error: 'Google verification failed or token expired. Please try signing in again.'
+    });
+  }
+
+  const existing = serverDb.users.find((u) => u.email && u.email.toLowerCase() === verified.email);
+  if (existing && existing.role === 'developer') {
+    return res.status(403).json({
+      success: false,
+      error: 'Administrator accounts require explicit administrator password verification and cannot sign in via Google.'
+    });
+  }
+
+  if (existing && existing.role === 'doctor') {
+    return res.status(403).json({
+      success: false,
+      error: 'Doctor portals require Practitioner PIN verification via the Enter as Doctor tab.'
+    });
+  }
+
+  let account = existing;
+  let isNewAccount = false;
+
+  if (!account) {
+    isNewAccount = true;
+    const baseUsername = verified.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'patient';
+    let candidateUsername = baseUsername;
+    if (serverDb.users.some((u) => u.username.toLowerCase() === candidateUsername)) {
+      candidateUsername = `${baseUsername}_${crypto.randomBytes(2).toString('hex')}`;
+    }
+
+    account = {
+      id: `usr_g_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+      username: candidateUsername,
+      role: 'patient',
+      full_name: verified.name,
+      email: verified.email,
+      phone: '',
+      district: 'Kathmandu',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+    account.integrity_seal = generateIntegritySeal(account);
+    serverDb.users.push(account);
+    saveDatabase(serverDb);
+    logSecurityEvent(ip, 'REGISTRATION', account.username, 'info', `Patient registered via Google Sign-In (${verified.email}).`);
+  } else {
+    logSecurityEvent(ip, 'LOGIN_SUCCESS', account.username, 'info', `Patient signed in via Google (${verified.email}).`);
+  }
+
+  const emailDispatch = await dispatchSystemEmail({
+    to: verified.email,
+    subject: isNewAccount
+      ? 'Welcome to XENON HEALTH Nepal'
+      : 'XENON HEALTH Sign-In Notification',
+    html: isNewAccount
+      ? buildWelcomeEmailHtml({ fullName: account.full_name, email: verified.email, method: 'google' })
+      : buildSecurityAlertEmailHtml({
+          fullName: account.full_name,
+          actionType: 'login',
+          timestampIso: new Date().toISOString()
+        }),
+    category: isNewAccount ? 'welcome' : 'security_alert',
+    onLog: recordEmailDispatchLog
+  });
+
+  const { token, expiresAt } = issueSessionToken({
+    userId: account.id,
+    username: account.username,
+    role: 'patient'
+  });
+
+  return res.json({
+    success: true,
+    user: sanitizePublicUser(account),
+    token,
+    expiresAt,
+    isNewUser: isNewAccount,
+    emailNotification: {
+      sender: emailDispatch.sender,
+      dispatched: emailDispatch.dispatched,
+      status: emailDispatch.status
+    }
   });
 });
 
@@ -1338,7 +1637,7 @@ app.post('/api/auth/logout', (req, res) => {
   return res.json({ success: true, message: 'Signed out and session token revoked.' });
 });
 
-// Request Password Reset OTP (Issues server-stored single-use OTP & emails via Gmail OAuth token if provided)
+// Request Password Reset OTP (Dispatches via server Gmail SMTP aaravpr2011.alt@gmail.com or optional Workspace fallback)
 app.post('/api/auth/request-reset', rateLimitMiddleware(10, 60000), async (req, res) => {
   const { identifier, googleAccessToken } = req.body || {};
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
@@ -1376,58 +1675,30 @@ app.post('/api/auth/request-reset', rateLimitMiddleware(10, 60000), async (req, 
     attempts: 0
   });
 
-  if (typeof googleAccessToken === 'string' && googleAccessToken.trim().length > 10) {
-    try {
-      const safeRecipient = stripHeaderCrlf(user.email);
-      const safeName = escapeHtmlAttr(user.full_name || 'Patient');
-      const subject = `Xenon Health Recovery Code`;
-      const emailLines = [
-        'From: "XENON HEALTH Security" <me>',
-        `To: ${safeRecipient}`,
-        `Subject: =?utf-8?B?${Buffer.from(subject).toString('base64')}?=`,
-        'MIME-Version: 1.0',
-        'Content-Type: text/html; charset=UTF-8',
-        '',
-        `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;"><h2 style="margin:0 0 12px;color:#0f172a;">Account Recovery Verification</h2><p style="color:#475569;">Hello ${safeName}, use this one-time 6-digit verification code to reset your XENON HEALTH password. It expires in 10 minutes.</p><div style="margin:20px 0;padding:16px;background:#f1f5f9;border-radius:12px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#0f172a;">${otp}</div><p style="font-size:12px;color:#64748b;">If you did not request this reset, ignore this message.</p></div>`
-      ];
-      const raw = Buffer.from(emailLines.join('\r\n'))
-        .toString('base64')
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_')
-        .replace(/=+$/, '');
+  const dispatchResult = await dispatchSystemEmail({
+    to: user.email,
+    subject: 'XENON HEALTH Account Recovery Code',
+    html: buildOtpRecoveryEmailHtml({ fullName: user.full_name || 'Patient', otp }),
+    category: 'recovery_otp',
+    googleAccessToken: typeof googleAccessToken === 'string' ? googleAccessToken : null,
+    onLog: recordEmailDispatchLog
+  });
 
-      const gmailRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken.trim()}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ raw })
-      });
-
-      if (!gmailRes.ok) {
-        return res.status(502).json({
-          success: false,
-          error: 'Could not dispatch OTP via Gmail API. Reconnect your Google account and retry.'
-        });
-      }
-      logSecurityEvent(ip, 'PASSWORD_RESET', user.username, 'info', `Password reset OTP dispatched to ${safeRecipient}.`);
-      return res.json({
-        success: true,
-        sentTo: safeRecipient,
-        message: '6-digit verification code sent to your Gmail inbox.'
-      });
-    } catch {
-      return res.status(502).json({
-        success: false,
-        error: 'Failed to contact Gmail API for OTP delivery.'
-      });
-    }
+  if (!dispatchResult.dispatched) {
+    return res.status(503).json({
+      success: false,
+      sender: dispatchResult.sender,
+      status: dispatchResult.status,
+      error: dispatchResult.error || `Unable to send OTP via ${dispatchResult.sender}. Ensure SMTP_PASS is configured.`
+    });
   }
 
-  return res.status(400).json({
-    success: false,
-    error: 'Google Workspace Gmail authorization is required to deliver the recovery OTP to your inbox.'
+  logSecurityEvent(ip, 'PASSWORD_RESET', user.username, 'info', `Password reset OTP dispatched from ${dispatchResult.sender} to ${user.email}.`);
+  return res.json({
+    success: true,
+    sentTo: user.email,
+    sender: dispatchResult.sender,
+    message: `6-digit verification code dispatched from ${dispatchResult.sender} to ${user.email}.`
   });
 });
 
@@ -1521,7 +1792,7 @@ app.post('/api/auth/reset-password', rateLimitMiddleware(15, 60000), (req, res) 
   });
 });
 
-// Auth: Send Security Alert Email Endpoint (Authenticated + Safe Server HTML Template)
+// Auth: Send Security Alert Email Endpoint (Authenticated + Safe Server HTML Template via aaravpr2011.alt@gmail.com)
 app.post('/api/auth/send-security-email', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const { toEmail, fullName, actionType, googleAccessToken } = req.body || {};
@@ -1533,16 +1804,19 @@ app.post('/api/auth/send-security-email', requireAuth, async (req: Authenticated
     }
 
     const safeTo = stripHeaderCrlf(toEmail);
-    const safeName = escapeHtmlAttr(String(fullName || req.session?.username || safeTo).slice(0, 120));
-    const safeAction = actionType === 'register' ? 'New Account Registration' : 'Account Sign-In';
-    const subject = stripHeaderCrlf(`Security Alert: ${safeAction} on XENON HEALTH`);
+    const safeName = String(fullName || req.session?.username || safeTo).slice(0, 120);
+    const normalizedAction: 'login' | 'register' = actionType === 'register' ? 'register' : 'login';
+    const subject =
+      normalizedAction === 'register'
+        ? 'Welcome & Security Confirmation — XENON HEALTH'
+        : 'Security Alert: Account Sign-In on XENON HEALTH';
 
     logSecurityEvent(
       ip,
       'PROFILE_UPDATED',
       req.session?.username || safeTo,
       'info',
-      `Security alert email recorded for ${safeTo}.`
+      `Security alert email triggered for ${safeTo}.`
     );
 
     const gToken =
@@ -1550,55 +1824,37 @@ app.post('/api/auth/send-security-email', requireAuth, async (req: Authenticated
       (typeof req.headers['x-google-access-token'] === 'string' && req.headers['x-google-access-token'].trim()) ||
       null;
 
-    if (gToken) {
-      try {
-        const htmlBody = `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;"><h2 style="margin:0 0 12px;color:#0f172a;">XENON HEALTH Security Alert</h2><p style="color:#334155;">Hello ${safeName},</p><p style="color:#475569;">A <strong>${escapeHtmlAttr(safeAction)}</strong> event was detected on your XENON HEALTH account at ${escapeHtmlAttr(new Date().toISOString())}.</p><p style="font-size:12px;color:#64748b;">If this was not you, sign out and update your password immediately.</p></div>`;
-        const emailLines = [
-          'From: "XENON HEALTH Support" <me>',
-          `To: ${safeTo}`,
-          `Subject: =?utf-8?B?${Buffer.from(subject).toString('base64')}?=`,
-          'MIME-Version: 1.0',
-          'Content-Type: text/html; charset=UTF-8',
-          '',
-          htmlBody
-        ];
-        const raw = Buffer.from(emailLines.join('\r\n'))
-          .toString('base64')
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=+$/, '');
-
-        const gmailRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${gToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ raw })
-        });
-
-        if (gmailRes.ok) {
-          const gData: any = await gmailRes.json();
-          return res.json({ success: true, messageId: gData.id, sentTo: safeTo });
-        }
-      } catch (gErr) {
-        console.warn('Gmail API direct dispatch notice:', gErr);
-      }
-    }
+    const dispatchResult = await dispatchSystemEmail({
+      to: safeTo,
+      subject,
+      html: buildSecurityAlertEmailHtml({
+        fullName: safeName,
+        actionType: normalizedAction,
+        timestampIso: new Date().toISOString()
+      }),
+      category: 'security_alert',
+      googleAccessToken: gToken,
+      onLog: recordEmailDispatchLog
+    });
 
     return res.json({
       success: true,
-      messageId: `sec_email_${Date.now()}`,
+      dispatched: dispatchResult.dispatched,
+      status: dispatchResult.status,
+      sender: dispatchResult.sender,
+      messageId: dispatchResult.messageId || `mail_queued_${Date.now()}`,
       sentTo: safeTo,
-      message: `Security alert recorded for ${safeTo}`
+      message: dispatchResult.dispatched
+        ? `Email dispatched from ${dispatchResult.sender} to ${safeTo}`
+        : dispatchResult.error || `Security notice logged for ${safeTo}`
     });
-  } catch (err: any) {
+  } catch {
     return res.status(500).json({ success: false, error: 'Failed to process security alert email.' });
   }
 });
 
-// Auth: Register Patient Endpoint (Strict Least-Privilege Role + Conflict Reject)
-app.post('/api/auth/register-patient', rateLimitMiddleware(20, 60000), (req, res) => {
+// Auth: Register Patient Endpoint (Strict Least-Privilege Role + Conflict Reject + Welcome Gmail via aaravpr2011.alt@gmail.com)
+app.post('/api/auth/register-patient', rateLimitMiddleware(20, 60000), async (req, res) => {
   const user = req.body?.user;
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
@@ -1621,7 +1877,6 @@ app.post('/api/auth/register-patient', rateLimitMiddleware(20, 60000), (req, res
     .replace(/[^a-z0-9_]/g, '_');
   const cleanEmail = String(user.email || '').trim().toLowerCase();
 
-  // Strictly reject duplicate username or email instead of overwriting existing accounts
   const existingConflict = serverDb.users.find(
     (u) =>
       u.username.toLowerCase() === cleanUsername ||
@@ -1639,7 +1894,7 @@ app.post('/api/auth/register-patient', rateLimitMiddleware(20, 60000), (req, res
   const newPatient: ServerUser = {
     id: `usr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
     username: cleanUsername || `pat_${Date.now()}`,
-    role: 'patient', // Strictly enforce least-privilege role
+    role: 'patient',
     full_name: user.full_name.trim().slice(0, 120),
     email: cleanEmail,
     phone: String(user.phone || '').trim().slice(0, 40),
@@ -1662,6 +1917,22 @@ app.post('/api/auth/register-patient', rateLimitMiddleware(20, 60000), (req, res
 
   logSecurityEvent(ip, 'REGISTRATION', newPatient.username, 'info', `New patient registered: ${newPatient.full_name} (${newPatient.id}).`);
 
+  let emailNotification: { sender: string; dispatched: boolean; status: string } | undefined;
+  if (isValidEmailAddress(cleanEmail)) {
+    const mailRes = await dispatchSystemEmail({
+      to: cleanEmail,
+      subject: 'Welcome to XENON HEALTH Nepal',
+      html: buildWelcomeEmailHtml({ fullName: newPatient.full_name, email: cleanEmail, method: 'registration' }),
+      category: 'welcome',
+      onLog: recordEmailDispatchLog
+    });
+    emailNotification = {
+      sender: mailRes.sender,
+      dispatched: mailRes.dispatched,
+      status: mailRes.status
+    };
+  }
+
   const { token, expiresAt } = issueSessionToken({
     userId: newPatient.id,
     username: newPatient.username,
@@ -1673,6 +1944,7 @@ app.post('/api/auth/register-patient', rateLimitMiddleware(20, 60000), (req, res
     user: sanitizePublicUser(newPatient),
     token,
     expiresAt,
+    emailNotification,
     message: 'Patient registered and saved in database'
   });
 });
@@ -1778,8 +2050,8 @@ app.get('/api/users/:id', requireAuth, (req: AuthenticatedRequest, res) => {
   return res.json({ success: true, user: sanitizePublicUser(user) });
 });
 
-// User Profile Update Endpoint (Owner or Developer Only; No Silent User Creation or Self-Privilege Escalation)
-app.put('/api/users/:id', requireAuth, (req: AuthenticatedRequest, res) => {
+// User Profile Update Endpoint (Owner or Developer Only; Automatically emails added/updated Gmail via aaravpr2011.alt@gmail.com)
+app.put('/api/users/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
   const { id } = req.params;
   const updates = req.body;
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
@@ -1799,10 +2071,16 @@ app.put('/api/users/:id', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 
   const existing = serverDb.users[idx];
+  const nextEmail = updates.email !== undefined ? String(updates.email).trim().slice(0, 160).toLowerCase() : existing.email;
+  const emailWasAddedOrChanged =
+    Boolean(nextEmail) &&
+    isValidEmailAddress(nextEmail) &&
+    nextEmail !== String(existing.email || '').trim().toLowerCase();
+
   const updatedUser: ServerUser = {
     ...existing,
     full_name: updates.full_name !== undefined ? String(updates.full_name).trim().slice(0, 120) : existing.full_name,
-    email: updates.email !== undefined ? String(updates.email).trim().slice(0, 160) : existing.email,
+    email: nextEmail,
     phone: updates.phone !== undefined ? String(updates.phone).trim().slice(0, 40) : existing.phone,
     blood_group: updates.blood_group !== undefined ? updates.blood_group : existing.blood_group,
     age: updates.age !== undefined ? Number(updates.age) : existing.age,
@@ -1848,7 +2126,28 @@ app.put('/api/users/:id', requireAuth, (req: AuthenticatedRequest, res) => {
 
   logSecurityEvent(ip, 'PROFILE_UPDATED', req.session.username, 'info', `User profile updated for ${updatedUser.full_name} (${updatedUser.id}).`);
 
-  return res.json({ success: true, user: sanitizePublicUser(updatedUser), message: 'Profile successfully updated in database' });
+  let emailNotification: { sender: string; dispatched: boolean; status: string } | undefined;
+  if (emailWasAddedOrChanged) {
+    const mailRes = await dispatchSystemEmail({
+      to: updatedUser.email,
+      subject: 'Your Gmail Is Now Linked to XENON HEALTH',
+      html: buildGmailLinkedEmailHtml({ fullName: updatedUser.full_name, email: updatedUser.email }),
+      category: 'gmail_added',
+      onLog: recordEmailDispatchLog
+    });
+    emailNotification = {
+      sender: mailRes.sender,
+      dispatched: mailRes.dispatched,
+      status: mailRes.status
+    };
+  }
+
+  return res.json({
+    success: true,
+    user: sanitizePublicUser(updatedUser),
+    emailNotification,
+    message: 'Profile successfully updated in database'
+  });
 });
 
 // ----------------------------------------------------------------------------
@@ -2147,6 +2446,46 @@ app.get('/api/security/audit-logs', requireAuth, requireRoles(['developer']), (r
     logs: serverDb.securityAuditLogs.slice(0, 100),
     totalCount: serverDb.securityAuditLogs.length,
     activeLockouts: Object.keys(serverDb.failedLoginAttempts).length
+  });
+});
+
+app.get('/api/admin/email-logs', requireAuth, requireRoles(['developer']), (req, res) => {
+  const cfg = getEmailRuntimeConfig();
+  res.json({
+    success: true,
+    senderEmail: cfg.senderEmail,
+    smtpConfigured: cfg.smtpConfigured,
+    host: cfg.host,
+    port: cfg.port,
+    logs: (serverDb.emailDispatchLogs || []).slice(0, 100)
+  });
+});
+
+app.post('/api/admin/email-test', requireAuth, requireRoles(['developer']), async (req: AuthenticatedRequest, res) => {
+  const toEmail = String(req.body?.toEmail || '').trim();
+  if (!isValidEmailAddress(toEmail)) {
+    return res.status(400).json({ success: false, error: 'Valid recipient email address is required.' });
+  }
+
+  const dispatchResult = await dispatchSystemEmail({
+    to: toEmail,
+    subject: 'XENON HEALTH System Mailer Diagnostics',
+    html: buildAdminTestEmailHtml({
+      recipientEmail: toEmail,
+      triggeredBy: req.session?.username || 'developer',
+      timestampIso: new Date().toISOString()
+    }),
+    category: 'admin_test',
+    onLog: recordEmailDispatchLog
+  });
+
+  return res.json({
+    success: dispatchResult.dispatched,
+    dispatched: dispatchResult.dispatched,
+    sender: dispatchResult.sender,
+    status: dispatchResult.status,
+    messageId: dispatchResult.messageId,
+    error: dispatchResult.error
   });
 });
 
@@ -2542,7 +2881,7 @@ app.post('/api/appointments', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 });
 
-// Automated Appointment Email Notification Endpoint (Authenticated + Safe Escaped HTML)
+// Automated Appointment Email Notification Endpoint (Dispatches via aaravpr2011.alt@gmail.com or Workspace OAuth)
 app.post('/api/appointments/send-email', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const { appointment, recipientEmail, googleAccessToken, accessToken } = req.body || {};
@@ -2556,54 +2895,44 @@ app.post('/api/appointments/send-email', requireAuth, async (req: AuthenticatedR
       (typeof req.headers['x-google-access-token'] === 'string' && req.headers['x-google-access-token'].trim()) ||
       null;
 
-    if (!token) {
-      return res.status(401).json({
-        success: false,
-        error: 'Google OAuth token is required to dispatch email on behalf of your Google account'
-      });
-    }
-
     const safeTo = stripHeaderCrlf(recipientEmail);
-    const safeDoctor = escapeHtmlAttr(String(appointment.doctor_name || 'Specialist'));
-    const safeDate = escapeHtmlAttr(String(appointment.date || ''));
-    const safeTime = escapeHtmlAttr(String(appointment.time || ''));
-    const subject = stripHeaderCrlf(`Appointment Confirmed: Dr. ${String(appointment.doctor_name || 'Specialist')} — Xenon Health`);
-    const emailLines = [
-      'From: "XENON HEALTH Support" <me>',
-      `To: ${safeTo}`,
-      `Subject: =?utf-8?B?${Buffer.from(subject).toString('base64')}?=`,
-      `MIME-Version: 1.0`,
-      `Content-Type: text/html; charset=UTF-8`,
-      ``,
-      `<p>Your appointment with <strong>Dr. ${safeDoctor}</strong> on <strong>${safeDate} at ${safeTime}</strong> is confirmed.</p>`
-    ];
+    const doctorName = String(appointment.doctor_name || 'Specialist');
+    const subject = stripHeaderCrlf(`Appointment Confirmed: ${doctorName} — XENON HEALTH`);
 
-    const raw = Buffer.from(emailLines.join('\r\n'))
-      .toString('base64')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
-
-    const gmailRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ raw })
+    const dispatchResult = await dispatchSystemEmail({
+      to: safeTo,
+      subject,
+      html: buildAppointmentEmailHtml({
+        patientName: String(appointment.patient_name || req.session?.username || 'Patient'),
+        doctorName,
+        date: String(appointment.date || ''),
+        time: String(appointment.time || ''),
+        type: String(appointment.type || 'Clinical')
+      }),
+      category: 'appointment',
+      googleAccessToken: token,
+      onLog: recordEmailDispatchLog
     });
 
-    if (!gmailRes.ok) {
-      const errData: any = await gmailRes.json().catch(() => null);
-      return res.status(gmailRes.status).json({
+    if (!dispatchResult.dispatched && !token) {
+      return res.json({
         success: false,
-        error: errData?.error?.message || 'Failed to dispatch via Gmail API'
+        dispatched: false,
+        sender: dispatchResult.sender,
+        status: dispatchResult.status,
+        error: dispatchResult.error
       });
     }
 
-    const result: any = await gmailRes.json();
-    return res.json({ success: true, messageId: result.id, sentTo: safeTo });
-  } catch (err: any) {
+    return res.json({
+      success: dispatchResult.dispatched,
+      dispatched: dispatchResult.dispatched,
+      sender: dispatchResult.sender,
+      status: dispatchResult.status,
+      messageId: dispatchResult.messageId,
+      sentTo: safeTo
+    });
+  } catch {
     return res.status(500).json({ success: false, error: 'Server email error' });
   }
 });
@@ -3263,11 +3592,63 @@ interface RouteSeoMeta {
   heading: string;
   breadcrumbName: string;
   robots: string;
+  doctor?: any;
+  hospital?: any;
+  lang: 'en' | 'np';
 }
 
-function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
+function getSeoDoctors(): any[] {
+  return mergeRegistryDoctors(Array.isArray(serverDb?.doctors) ? serverDb.doctors : []);
+}
+
+function getSeoHospitals(): any[] {
+  return mergeRegistryHospitals(Array.isArray(serverDb?.hospitals) ? serverDb.hospitals : []);
+}
+
+function getRouteSeoMeta(
+  reqPath: string,
+  lang: 'en' | 'np',
+  query?: { doctorId?: string; hospitalId?: string; hasAuthParam?: boolean }
+): RouteSeoMeta {
   const clean = reqPath.toLowerCase().replace(/\/+$/, '') || '/';
   const isNp = lang === 'np';
+  const defaultRobots = query?.hasAuthParam
+    ? 'noindex, nofollow'
+    : 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1';
+
+  // Deep-link doctor profile SEO
+  if ((clean === '/doctors' || clean === '/nmc' || clean === '/nmc-verification' || clean === '/book') && query?.doctorId) {
+    const matchedDoc = getSeoDoctors().find((d: any) => String(d.id || '').toLowerCase() === query.doctorId!.toLowerCase());
+    if (matchedDoc) {
+      return {
+        canonicalPath: `/doctors?doctor=${encodeURIComponent(matchedDoc.id)}`,
+        title: `${matchedDoc.name} (${matchedDoc.nmc_number}) | XENON HEALTH`,
+        description: `Book consultation with ${matchedDoc.name}, ${matchedDoc.specialty} at ${matchedDoc.hospital}. NMC verified (${matchedDoc.nmc_number}). Fee NPR ${matchedDoc.fee_npr}.`,
+        heading: `${matchedDoc.name} – ${matchedDoc.specialty}`,
+        breadcrumbName: matchedDoc.name,
+        robots: defaultRobots,
+        doctor: matchedDoc,
+        lang
+      };
+    }
+  }
+
+  // Deep-link hospital profile SEO
+  if (clean === '/hospitals' && query?.hospitalId) {
+    const matchedHosp = getSeoHospitals().find((h: any) => String(h.id || '').toLowerCase() === query.hospitalId!.toLowerCase());
+    if (matchedHosp) {
+      return {
+        canonicalPath: `/hospitals?hospital=${encodeURIComponent(matchedHosp.id)}`,
+        title: `${matchedHosp.name} ICU & Emergency | XENON HEALTH`,
+        description: `${matchedHosp.name} in ${matchedHosp.district || 'Kathmandu'}, Nepal (${matchedHosp.address}). 24/7 emergency care, ${matchedHosp.icu_beds ?? 'live'} ICU beds, and trauma dispatch.`,
+        heading: `${matchedHosp.name} – Emergency & ICU Info`,
+        breadcrumbName: matchedHosp.name,
+        robots: defaultRobots,
+        hospital: matchedHosp,
+        lang
+      };
+    }
+  }
 
   switch (clean) {
     case '/doctors':
@@ -3281,7 +3662,8 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Search and verify Nepal Medical Council (NMC) registered specialist doctors, inspect credentials, and book OPD video consultations.',
         heading: isNp ? 'नेपाल मेडिकल काउन्सिल (NMC) प्रमाणित विशेषज्ञ डाक्टर सूची' : 'NMC Verified Specialist Doctors & Council Registry',
         breadcrumbName: 'NMC Verified Doctors',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/hospitals':
       return {
@@ -3292,7 +3674,8 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Explore accredited hospitals in Kathmandu and across Nepal with 24/7 ICU beds, trauma care, oxygen supply, and live GPS routing.',
         heading: isNp ? 'नेपालका अस्पताल, २४/७ आईसीयू तथा आपतकालीन सेवा सूची' : 'Nepal Hospitals & 24/7 Emergency ICU Directory',
         breadcrumbName: 'Hospitals & ICU Directory',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/emergency':
       return {
@@ -3303,7 +3686,8 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Instant 102 ambulance SOS dispatch in Nepal, live GPS trauma coordination, Nepal Army air rescue hotlines, and emergency contacts.',
         heading: isNp ? 'नेपाल आपतकालीन १०२ एम्बुलेन्स तथा उद्धार केन्द्र' : 'Emergency 102 Ambulance & Trauma Dispatch Nepal',
         breadcrumbName: 'Emergency 102 SOS',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/altitude':
     case '/offline-guide':
@@ -3315,7 +3699,8 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Clinical high-altitude sickness (AMS, HAPE, HACE) first-aid protocols, Lake Louise calculator, and offline Nepal trekking safety.',
         heading: isNp ? 'हिमाली प्राथमिक उपचार तथा लेक लाग्ने गाइड' : 'Offline Mountain First-Aid & Altitude Sickness Guide',
         breadcrumbName: 'Altitude First Aid',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/location-medevac':
     case '/map':
@@ -3327,7 +3712,8 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Locate the nearest emergency hospitals, ambulance dispatch routes, and air medevac helipads across Nepal on an interactive map.',
         heading: isNp ? 'लाइभ जीपीएस अस्पताल र हवाई उद्धार नक्सा' : 'Live GPS Hospital Radar & Air Medevac Map',
         breadcrumbName: 'GPS Medevac Map',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/book':
       return {
@@ -3338,7 +3724,8 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Schedule online HD video or in-person OPD consultations with NMC-verified cardiologists, physicians, and specialists in Nepal.',
         heading: isNp ? 'विशेषज्ञ डाक्टर OPD परामर्श बुकिङ' : 'Book Specialist OPD Video & Clinic Consultations',
         breadcrumbName: 'Book Consultation',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/dashboard':
       return {
@@ -3349,7 +3736,8 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Monitor daily heart rate and SpO2 from Apple Health or Samsung Health, review upcoming OPD visits, and access Xenon AI triage.',
         heading: isNp ? 'बिरामी स्वास्थ्य तथा भाइटल्स ड्यासबोर्ड' : 'Patient Health & Apple/Samsung Vitals Dashboard',
         breadcrumbName: 'Patient Dashboard',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/records':
       return {
@@ -3360,7 +3748,8 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Access your encrypted digital prescriptions, Apple & Samsung Health vitals history, and chronic care checklists in one vault.',
         heading: isNp ? 'डिजिटल मेडिकल रेकर्ड र भाइटल्स भल्ट' : 'Digital Medical Records, Prescriptions & Vitals Vault',
         breadcrumbName: 'Medical Records',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/lab':
       return {
@@ -3371,16 +3760,18 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           : 'Store, organize, and review blood panels, X-ray, MRI, and diagnostic lab reports securely with your Xenon Health profile.',
         heading: isNp ? 'प्रयोगशाला र रेडियोलोजी अभिलेख' : 'Diagnostic Lab & Radiology Report Archive',
         breadcrumbName: 'Lab & Radiology',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
     case '/developer':
       return {
         canonicalPath: '/developer',
-        title: 'Developer Console & Operations | XENON HEALTH',
-        description: 'Internal system operations and clinical registry administration console for XENON HEALTH Nepal.',
-        heading: 'Developer Operations Console',
-        breadcrumbName: 'Developer Console',
-        robots: 'noindex, nofollow'
+        title: 'System Operations Console | XENON HEALTH',
+        description: 'Restricted system operations, security audit logs, and registry administration console for XENON HEALTH.',
+        heading: 'System Operations Console',
+        breadcrumbName: 'System Operations Console',
+        robots: 'noindex, nofollow, noarchive',
+        lang: 'en'
       };
     case '/xenon':
     case '/':
@@ -3395,21 +3786,19 @@ function getRouteSeoMeta(reqPath: string, lang: 'en' | 'np'): RouteSeoMeta {
           ? 'XENON HEALTH – नेपालको AI टेलिमेडिसिन र NMC डाक्टर प्लेटफर्म'
           : 'XENON HEALTH – AI Telemedicine & NMC Verified Doctors Nepal',
         breadcrumbName: 'Xenon AI Triage',
-        robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
+        robots: defaultRobots,
+        lang
       };
   }
 }
 
-function getSeoDoctors(): any[] {
-  return mergeRegistryDoctors(Array.isArray(serverDb?.doctors) ? serverDb.doctors : []);
-}
-
-function getSeoHospitals(): any[] {
-  return mergeRegistryHospitals(Array.isArray(serverDb?.hospitals) ? serverDb.hospitals : []);
-}
-
 function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
+  const isPrivate = meta.robots.startsWith('noindex');
+  if (isPrivate) {
+    return JSON.stringify({ '@context': 'https://schema.org', '@graph': [] });
+  }
+
   const graph: any[] = [
     {
       '@type': 'WebSite',
@@ -3423,6 +3812,17 @@ function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
         target: `${origin}/doctors?q={search_term_string}`,
         'query-input': 'required name=search_term_string'
       }
+    },
+    {
+      '@type': 'MedicalWebPage',
+      '@id': `${canonicalUrl}#webpage`,
+      url: canonicalUrl,
+      name: meta.title,
+      description: meta.description,
+      inLanguage: meta.lang === 'np' ? 'ne' : 'en',
+      isPartOf: { '@id': `${origin}/#website` },
+      about: { '@id': `${origin}/#organization` },
+      specialty: { '@type': 'MedicalSpecialty', name: 'Telemedicine & Emergency Medicine' }
     },
     {
       '@type': 'WebApplication',
@@ -3487,24 +3887,54 @@ function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
                 item: origin
               }
             ]
+          : meta.doctor
+          ? [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: origin },
+              { '@type': 'ListItem', position: 2, name: 'NMC Verified Doctors', item: `${origin}/doctors` },
+              { '@type': 'ListItem', position: 3, name: meta.doctor.name, item: canonicalUrl }
+            ]
+          : meta.hospital
+          ? [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: origin },
+              { '@type': 'ListItem', position: 2, name: 'Hospitals & ICU Directory', item: `${origin}/hospitals` },
+              { '@type': 'ListItem', position: 3, name: meta.hospital.name, item: canonicalUrl }
+            ]
           : [
-              {
-                '@type': 'ListItem',
-                position: 1,
-                name: 'Home',
-                item: origin
-              },
-              {
-                '@type': 'ListItem',
-                position: 2,
-                name: meta.breadcrumbName,
-                item: canonicalUrl
-              }
+              { '@type': 'ListItem', position: 1, name: 'Home', item: origin },
+              { '@type': 'ListItem', position: 2, name: meta.breadcrumbName, item: canonicalUrl }
             ]
     }
   ];
 
-  if (meta.canonicalPath === '/doctors' || meta.canonicalPath === '/nmc') {
+  if (meta.doctor) {
+    graph.push({
+      '@type': 'Physician',
+      '@id': `${canonicalUrl}#physician`,
+      name: meta.doctor.name,
+      medicalSpecialty: meta.doctor.specialty,
+      identifier: meta.doctor.nmc_number,
+      url: canonicalUrl,
+      worksFor: {
+        '@type': 'Hospital',
+        name: meta.doctor.hospital
+      },
+      priceRange: `NPR ${meta.doctor.fee_npr}`
+    });
+  } else if (meta.hospital) {
+    graph.push({
+      '@type': 'Hospital',
+      '@id': `${canonicalUrl}#hospital`,
+      name: meta.hospital.name,
+      telephone: meta.hospital.emergency || meta.hospital.phone,
+      url: canonicalUrl,
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: meta.hospital.address,
+        addressLocality: meta.hospital.district || 'Kathmandu',
+        addressCountry: 'NP'
+      }
+    });
+  } else if (meta.canonicalPath === '/doctors' || meta.canonicalPath === '/nmc') {
     const docs = getSeoDoctors().slice(0, 12);
     if (docs.length > 0) {
       graph.push({
@@ -3604,14 +4034,17 @@ function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
 function renderSeoHtml(templateHtml: string, req: express.Request): string {
   const origin = resolvePublicOrigin(req);
   const lang: 'en' | 'np' = req.query.lang === 'np' ? 'np' : 'en';
-  const meta = getRouteSeoMeta(req.path, lang);
+  const doctorId = typeof req.query.doctor === 'string' ? req.query.doctor.trim() : typeof req.query.doctor_id === 'string' ? req.query.doctor_id.trim() : undefined;
+  const hospitalId = typeof req.query.hospital === 'string' ? req.query.hospital.trim() : typeof req.query.hospital_id === 'string' ? req.query.hospital_id.trim() : undefined;
+  const hasAuthParam = Boolean(req.query.auth);
+  const meta = getRouteSeoMeta(req.path, lang, { doctorId, hospitalId, hasAuthParam });
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
   const ogImageUrl = `${origin}/og-image.svg`;
   const jsonLd = buildRouteJsonLd(origin, meta);
 
   let html = templateHtml;
 
-  html = html.replace(/<html lang="[^"]*">/i, `<html lang="${lang === 'np' ? 'ne' : 'en'}">`);
+  html = html.replace(/<html lang="[^"]*">/i, `<html lang="${meta.lang === 'np' ? 'ne' : 'en'}">`);
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(meta.title)}</title>`);
   html = html.replace(
     /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
@@ -3623,19 +4056,20 @@ function renderSeoHtml(templateHtml: string, req: express.Request): string {
   );
   html = html.replace(
     /<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i,
-    `<meta name="googlebot" content="${escapeHtmlAttr(meta.robots.split(',')[0].trim() === 'noindex' ? 'noindex, nofollow' : 'index, follow')}" />`
+    `<meta name="googlebot" content="${escapeHtmlAttr(meta.robots.startsWith('noindex') ? 'noindex, nofollow' : 'index, follow')}" />`
   );
   html = html.replace(
     /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`
   );
+  const altJoin = canonicalUrl.includes('?') ? '&' : '?';
   html = html.replace(
     /<link\s+rel="alternate"\s+hreflang="en"\s+href="[^"]*"\s*\/?>/i,
-    `<link rel="alternate" hreflang="en" href="${escapeHtmlAttr(`${canonicalUrl}?lang=en`)}" />`
+    `<link rel="alternate" hreflang="en" href="${escapeHtmlAttr(`${canonicalUrl}${altJoin}lang=en`)}" />`
   );
   html = html.replace(
     /<link\s+rel="alternate"\s+hreflang="ne"\s+href="[^"]*"\s*\/?>/i,
-    `<link rel="alternate" hreflang="ne" href="${escapeHtmlAttr(`${canonicalUrl}?lang=np`)}" />`
+    `<link rel="alternate" hreflang="ne" href="${escapeHtmlAttr(`${canonicalUrl}${altJoin}lang=np`)}" />`
   );
   html = html.replace(
     /<link\s+rel="alternate"\s+hreflang="x-default"\s+href="[^"]*"\s*\/?>/i,
@@ -3676,7 +4110,11 @@ function renderSeoHtml(templateHtml: string, req: express.Request): string {
   );
 
   let directorySnippet = '';
-  if (meta.canonicalPath === '/doctors' || meta.canonicalPath === '/nmc') {
+  if (meta.doctor) {
+    directorySnippet = `<section><h2>Doctor Verification Summary</h2><p>${escapeHtmlAttr(meta.doctor.name)} · ${escapeHtmlAttr(meta.doctor.nmc_number)} · ${escapeHtmlAttr(meta.doctor.specialty)} · ${escapeHtmlAttr(meta.doctor.hospital)}</p></section>`;
+  } else if (meta.hospital) {
+    directorySnippet = `<section><h2>Hospital Capacity Summary</h2><p>${escapeHtmlAttr(meta.hospital.name)} · ${escapeHtmlAttr(meta.hospital.address)} · Emergency: ${escapeHtmlAttr(meta.hospital.emergency || meta.hospital.phone || '102')}</p></section>`;
+  } else if (meta.canonicalPath === '/doctors' || meta.canonicalPath === '/nmc') {
     const docs = getSeoDoctors().slice(0, 10);
     if (docs.length > 0) {
       directorySnippet = `<section><h2>Verified Nepal Medical Council Doctors</h2><ul>${docs

@@ -46,6 +46,26 @@ export interface DatabaseStatus {
   lastUpdated: string;
 }
 
+export interface EmailDispatchLog {
+  id: string;
+  timestamp: string;
+  to: string;
+  from: string;
+  subject: string;
+  category: 'welcome' | 'gmail_linked' | 'security_alert' | 'recovery_otp' | 'appointment' | 'admin_test';
+  provider: 'gmail_smtp' | 'workspace_oauth' | 'none';
+  status: 'sent' | 'queued_missing_smtp_pass' | 'failed';
+  messageId?: string;
+  error?: string;
+}
+
+export interface EmailNotificationSummary {
+  dispatched: boolean;
+  status: string;
+  sender: string;
+  error?: string;
+}
+
 export interface AuthResponse {
   success: boolean;
   user?: User;
@@ -60,6 +80,8 @@ export interface AuthResponse {
   requiresAccountClaim?: boolean;
   requiresPinClaim?: boolean;
   username?: string;
+  isNewGoogleUser?: boolean;
+  emailNotification?: EmailNotificationSummary;
 }
 
 function stripSensitiveUserFields<T extends Record<string, any>>(obj: T): T {
@@ -181,6 +203,62 @@ class ApiService {
       return { success: false, error: data.error || 'Failed to configure account password.' };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Authentication service unreachable' };
+    }
+  }
+
+  async adminUnlock(password: string): Promise<AuthResponse> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/admin-unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.user && data.token) {
+        this.setAuthToken(data.token, data.expiresAt);
+        const safeUser = stripSensitiveUserFields(data.user);
+        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
+      }
+      return {
+        success: false,
+        error: data.error || 'Invalid administrator password.',
+        locked: Boolean(data.locked || data.retryAfterSec),
+        remainingSec: data.retryAfterSec,
+        attemptsLeft: data.attemptsLeft,
+        requiresAdminClaim: Boolean(data.requiresAdminClaim)
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Admin authentication service unreachable' };
+    }
+  }
+
+  async loginWithGoogle(idToken: string): Promise<AuthResponse> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.user && data.token) {
+        this.setAuthToken(data.token, data.expiresAt);
+        const safeUser = stripSensitiveUserFields(data.user);
+        this.syncUserToLocalCaches(safeUser);
+        return {
+          success: true,
+          user: safeUser,
+          token: data.token,
+          expiresAt: data.expiresAt,
+          isNewGoogleUser: Boolean(data.isNewGoogleUser),
+          emailNotification: data.emailNotification
+        };
+      }
+      return {
+        success: false,
+        error: data.error || 'Google authentication failed.'
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Google authentication service unreachable' };
     }
   }
 
@@ -311,17 +389,17 @@ class ApiService {
 
   async requestPasswordReset(
     identifier: string,
-    googleAccessToken: string
-  ): Promise<{ success: boolean; sentTo?: string; message?: string; error?: string }> {
+    googleAccessToken?: string | null
+  ): Promise<{ success: boolean; sentTo?: string; sender?: string; message?: string; error?: string }> {
     try {
       const res = await fetch(`${this.baseUrl}/auth/request-reset`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, googleAccessToken })
+        body: JSON.stringify({ identifier, googleAccessToken: googleAccessToken || undefined })
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        return { success: true, sentTo: data.sentTo, message: data.message };
+        return { success: true, sentTo: data.sentTo, sender: data.sender, message: data.message };
       }
       return { success: false, error: data.error || 'Unable to send verification code.' };
     } catch (err: any) {
@@ -416,7 +494,7 @@ class ApiService {
   async updateUser(
     id: string,
     updates: Partial<User> & { currentPassword?: string }
-  ): Promise<{ success: boolean; user?: User; error?: string }> {
+  ): Promise<{ success: boolean; user?: User; emailNotification?: EmailNotificationSummary; error?: string }> {
     if (!this.getAuthToken()) {
       return { success: false, error: 'Sign in required to update your profile.' };
     }
@@ -430,7 +508,7 @@ class ApiService {
       if (res.ok && data.success && data.user) {
         const safeUser = stripSensitiveUserFields(data.user);
         this.syncUserToLocalCaches(safeUser);
-        return { success: true, user: safeUser };
+        return { success: true, user: safeUser, emailNotification: data.emailNotification };
       }
       return { success: false, error: data.error || 'Failed to update user profile in database' };
     } catch (err: any) {
@@ -452,7 +530,13 @@ class ApiService {
         }
         const safeUser = stripSensitiveUserFields(data.user);
         this.syncUserToLocalCaches(safeUser);
-        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
+        return {
+          success: true,
+          user: safeUser,
+          token: data.token,
+          expiresAt: data.expiresAt,
+          emailNotification: data.emailNotification
+        };
       }
       return { success: false, error: data.error || 'Registration failed' };
     } catch (err: any) {
@@ -992,6 +1076,104 @@ class ApiService {
     return [];
   }
 
+  async sendAppointmentEmail(
+    appointment: any,
+    recipientEmail: string,
+    googleAccessToken?: string | null
+  ): Promise<{ success: boolean; dispatched?: boolean; sender?: string; status?: string; messageId?: string; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Sign in required to send appointment confirmation email.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/appointments/send-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appointment, recipientEmail, googleAccessToken: googleAccessToken || undefined })
+      });
+      const data = await res.json().catch(() => ({}));
+      return {
+        success: Boolean(res.ok && data.success),
+        dispatched: Boolean(data.dispatched),
+        sender: data.sender,
+        status: data.status,
+        messageId: data.messageId,
+        error: data.error
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error sending email' };
+    }
+  }
+
+  async getEmailLogs(): Promise<{
+    success: boolean;
+    senderEmail: string;
+    smtpConfigured: boolean;
+    logs: EmailDispatchLog[];
+    error?: string;
+  }> {
+    if (!this.getAuthToken()) {
+      return { success: false, senderEmail: 'aaravpr2011.alt@gmail.com', smtpConfigured: false, logs: [], error: 'Admin sign-in required.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/admin/email-logs`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        return {
+          success: true,
+          senderEmail: data.senderEmail || 'aaravpr2011.alt@gmail.com',
+          smtpConfigured: Boolean(data.smtpConfigured),
+          logs: Array.isArray(data.logs) ? data.logs : []
+        };
+      }
+      return {
+        success: false,
+        senderEmail: 'aaravpr2011.alt@gmail.com',
+        smtpConfigured: false,
+        logs: [],
+        error: data.error || 'Failed to inspect email dispatch logs.'
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        senderEmail: 'aaravpr2011.alt@gmail.com',
+        smtpConfigured: false,
+        logs: [],
+        error: err?.message || 'Network error'
+      };
+    }
+  }
+
+  async sendAdminTestEmail(toEmail: string): Promise<{
+    success: boolean;
+    dispatched: boolean;
+    status?: string;
+    sender?: string;
+    messageId?: string;
+    error?: string;
+  }> {
+    if (!this.getAuthToken()) {
+      return { success: false, dispatched: false, error: 'Admin sign-in required.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/admin/email-test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toEmail })
+      });
+      const data = await res.json().catch(() => ({}));
+      return {
+        success: Boolean(res.ok && data.success),
+        dispatched: Boolean(data.dispatched),
+        status: data.status,
+        sender: data.sender,
+        messageId: data.messageId,
+        error: data.error
+      };
+    } catch (err: any) {
+      return { success: false, dispatched: false, error: err?.message || 'Network error' };
+    }
+  }
+
   async logSecurityEvent(event: string, actor: string, severity: 'info' | 'warning' | 'critical', details: string): Promise<void> {
     if (!this.getAuthToken()) return;
     try {
@@ -1003,11 +1185,15 @@ class ApiService {
     } catch {}
   }
 
-  // Helper to keep sanitized local user cache in sync (never writes credentials)
+  // Helper to keep sanitized local user cache in sync (never caches developer admin or credentials)
   private syncUserToLocalCaches(user: User): void {
     const safeUser = stripSensitiveUserFields(user);
     try {
-      localStorage.setItem('telemed_current_user', JSON.stringify(safeUser));
+      if (safeUser.role === 'developer') {
+        localStorage.removeItem('telemed_current_user');
+      } else {
+        localStorage.setItem('telemed_current_user', JSON.stringify(safeUser));
+      }
       const cached = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
       let list: User[] = cached ? JSON.parse(cached).map(stripSensitiveUserFields) : [];
       const idx = list.findIndex(u => u.id === safeUser.id || u.username === safeUser.username);

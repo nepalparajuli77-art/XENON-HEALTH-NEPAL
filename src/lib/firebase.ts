@@ -68,7 +68,11 @@ async function testConnection() {
 }
 testConnection();
 
-// Provider configured with Google Workspace scopes (Gmail, Calendar, Contacts)
+// Basic Google Sign-In provider (Open to ANY Google account without Workspace approval)
+export const basicGoogleProvider = new GoogleAuthProvider();
+basicGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Extended Google Workspace provider (Gmail/Calendar scopes — used strictly inside Workspace integrations)
 export const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.addScope('https://www.googleapis.com/auth/userinfo.email');
 googleAuthProvider.addScope('https://www.googleapis.com/auth/userinfo.profile');
@@ -101,6 +105,27 @@ export const initAuth = (
       if (onAuthFailure) onAuthFailure();
     }
   });
+};
+
+// Open "Continue with Google" for ALL public/patient users (requires zero test-user allowlist)
+export const googleBasicSignIn = async (): Promise<{ user: User; idToken: string } | null> => {
+  if (!auth) {
+    throw new Error('Firebase Auth is not available.');
+  }
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, basicGoogleProvider);
+    const idToken = await result.user.getIdToken();
+    return {
+      user: result.user,
+      idToken,
+    };
+  } catch (error: any) {
+    console.error('Google Sign In error:', error);
+    throw error;
+  } finally {
+    isSigningIn = false;
+  }
 };
 
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string; idToken: string } | null> => {

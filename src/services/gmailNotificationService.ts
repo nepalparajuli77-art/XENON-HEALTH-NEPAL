@@ -5,7 +5,8 @@
  */
 
 import { Appointment, Doctor, User } from '../types';
-import { getCachedAccessToken, googleSignIn } from '../lib/firebase';
+import { getCachedAccessToken } from '../lib/firebase';
+import { api } from './api';
 
 export interface EmailSendResult {
   success: boolean;
@@ -217,8 +218,8 @@ export function generateAppointmentEmailHtml(appointment: Appointment, _patientE
 }
 
 /**
- * Sends automated appointment confirmation email via Gmail API
- * Uses the currently signed-in Google account token.
+ * Sends automated appointment confirmation email via server Gmail engine (aaravpr2011.alt@gmail.com)
+ * with optional Workspace Gmail API fallback when an authorized OAuth access token is present.
  */
 export async function sendAppointmentConfirmationEmail(
   appointment: Appointment,
@@ -227,16 +228,35 @@ export async function sendAppointmentConfirmationEmail(
 ): Promise<EmailSendResult> {
   const token = userOverrideToken || getCachedAccessToken();
 
+  if (api.getAuthToken()) {
+    const serverRes = await api.sendAppointmentEmail(appointment, recipientEmail, token);
+    if (serverRes.dispatched) {
+      return {
+        success: true,
+        messageId: serverRes.messageId,
+        sentTo: recipientEmail,
+        senderEmail: serverRes.sender
+      };
+    }
+    if (!token) {
+      return {
+        success: false,
+        error: serverRes.error || 'Email delivery requires server SMTP configuration.',
+        sentTo: recipientEmail,
+        senderEmail: serverRes.sender
+      };
+    }
+  }
+
   if (!token) {
-    console.warn('Gmail API access token not available. Attempting token prompt or logging for dispatch...');
     return {
       success: false,
-      error: 'Google Account not yet authorized with Gmail send permission. Please connect your Google account in the app.',
+      error: 'Sign in or configure server mailer to send appointment confirmation email.',
       sentTo: recipientEmail
     };
   }
 
-  const subject = `🏥 Appointment Confirmed: Dr. ${appointment.doctor_name} (${appointment.date} at ${appointment.time}) — Xenon Health`;
+  const subject = `Appointment Confirmed: Dr. ${appointment.doctor_name} (${appointment.date} at ${appointment.time}) — Xenon Health`;
   const htmlBody = generateAppointmentEmailHtml(appointment, recipientEmail);
   const rawBase64Email = createRawEmail(recipientEmail, 'me', subject, htmlBody);
 

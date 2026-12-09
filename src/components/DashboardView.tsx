@@ -201,8 +201,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const handleSaveProfile = async (updatedUser: User) => {
     if (onUpdateUser) {
       onUpdateUser(updatedUser);
+    } else {
+      await api.updateUser(updatedUser.id, updatedUser);
     }
-    await api.updateUser(updatedUser.id, updatedUser);
     setIsEditingProfile(false);
   };
 

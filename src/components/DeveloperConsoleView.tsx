@@ -1,88 +1,115 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Activity,
   Users,
   Stethoscope,
-  Edit3,
-  Trash2,
-  Plus,
-  Search,
-  CheckCircle2,
   Calendar,
-  Lock,
-  Phone,
-  Mail,
-  MapPin,
-  Clock,
   Shield,
-  X,
-  Save,
-  UserCheck,
-  AlertCircle,
-  Eye,
-  Activity,
-  ArrowRight,
-  Radio,
+  Database,
+  Globe,
+  Mail,
   Send,
   RefreshCw,
+  Search,
+  Plus,
+  Edit3,
+  Trash2,
   KeyRound,
-  Check,
-  Zap,
-  Filter,
-  FileText,
-  Database,
-  Download,
-  UploadCloud,
-  RotateCcw,
-  History,
-  Globe
+  Lock,
+  LogOut,
+  Sun,
+  Moon,
+  X,
+  Save,
+  CheckCircle2,
+  AlertCircle,
+  Menu,
+  ChevronLeft,
+  ChevronRight,
+  Server
 } from 'lucide-react';
-import { Doctor, User, Appointment, Prescription, Language, ActivityLog } from '../types';
-import { getActivityLogs, saveActivityLogs, addActivityLog } from '../data/activityService';
-import { Logo } from './Logo';
+import { Doctor, User, Appointment, Prescription } from '../types';
+import { addActivityLog } from '../data/activityService';
 import { BackupsConsoleTabView } from './BackupsConsoleTabView';
 import { SitemapConsoleTabView } from './SitemapConsoleTabView';
-import { api } from '../services/api';
+import { api, DatabaseStatus, EmailDispatchLog, SecurityAuditLog } from '../services/api';
+
+type ConsoleSection =
+  | 'overview'
+  | 'accounts'
+  | 'doctors'
+  | 'appointments'
+  | 'security'
+  | 'backups'
+  | 'seo';
 
 interface DeveloperConsoleViewProps {
   doctors: Doctor[];
   users: User[];
   appointments: Appointment[];
   prescriptions: Prescription[];
-  language: Language;
+  isDark: boolean;
+  onToggleTheme: () => void;
   onAddDoctor: (doctor: Doctor, initialPin?: string) => void;
   onUpdateDoctor: (doctor: Doctor) => void;
   onDeleteDoctor: (doctorId: string) => void;
   onUpdatePatient: (user: User) => void;
   onUpdateAppointment?: (apt: Appointment) => void;
-  onSwitchUserSession: (user: User) => void;
-  onNavigate: (tab: string) => void;
+  onLockConsole: () => void;
+  onLogout: () => void;
 }
+
+const RAIL_ITEMS: Array<{
+  id: ConsoleSection;
+  label: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'overview', label: 'Telemetry & Mailer', subtitle: 'Server health & SMTP', icon: Activity },
+  { id: 'accounts', label: 'Accounts & RBAC', subtitle: 'Users, roles & emails', icon: Users },
+  { id: 'doctors', label: 'Doctor Registry', subtitle: 'NMC licenses & PINs', icon: Stethoscope },
+  { id: 'appointments', label: 'Appointments & Sync', subtitle: 'Schedule records', icon: Calendar },
+  { id: 'security', label: 'Security & Audit', subtitle: 'Auth events & locks', icon: Shield },
+  { id: 'backups', label: 'Backups & Recovery', subtitle: 'Snapshots & export', icon: Database },
+  { id: 'seo', label: 'SEO & Sitemap', subtitle: 'Crawlers & XML index', icon: Globe }
+];
 
 export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   doctors,
   users,
   appointments,
   prescriptions,
-  language,
+  isDark,
+  onToggleTheme,
   onAddDoctor,
   onUpdateDoctor,
   onDeleteDoctor,
   onUpdatePatient,
   onUpdateAppointment,
-  onSwitchUserSession,
-  onNavigate
+  onLockConsole,
+  onLogout
 }) => {
-  const [activeTab, setActiveTab] = useState<'activity' | 'doctors' | 'patients' | 'appointments' | 'backups' | 'seo'>('activity');
+  const [activeSection, setActiveSection] = useState<ConsoleSection>('overview');
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState('');
 
-  // Live Dynamic Activity Stream State
-  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => getActivityLogs());
-  const [activityFilter, setActivityFilter] = useState<'all' | 'patient' | 'doctor' | 'security'>('all');
-  const [broadcastMessage, setBroadcastMessage] = useState('');
-  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  // Server Telemetry, Security Logs & Mailer State
+  const [dbStatus, setDbStatus] = useState<DatabaseStatus | null>(null);
+  const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>([]);
+  const [auditFilter, setAuditFilter] = useState<'all' | 'info' | 'warning' | 'critical'>('all');
+  const [emailLogs, setEmailLogs] = useState<EmailDispatchLog[]>([]);
+  const [senderEmail, setSenderEmail] = useState('aaravpr2011.alt@gmail.com');
+  const [smtpConfigured, setSmtpConfigured] = useState(false);
+  const [loadingTelemetry, setLoadingTelemetry] = useState(true);
 
-  // Modals for Editing Info, Deleting Doctors, and Admin PIN Resets
+  // Test Email Dispatch Form
+  const [testEmailTarget, setTestEmailTarget] = useState('');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [testEmailFeedback, setTestEmailFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  // Modals
   const [editingDoctor, setEditingDoctor] = useState<Doctor | null>(null);
   const [editingPatient, setEditingPatient] = useState<User | null>(null);
   const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
@@ -103,94 +130,126 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   const [newDocSchedule, setNewDocSchedule] = useState('Sun - Fri (09:00 AM - 03:00 PM)');
   const [newDocPin, setNewDocPin] = useState('');
 
-  // Sync logs periodically or upon change
-  useEffect(() => {
-    setActivityLogs(getActivityLogs());
-  }, []);
-
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(''), 3500);
+    setTimeout(() => setToastMessage(''), 3800);
   };
 
-  // Doctor Edit Handlers
+  const refreshSystemTelemetry = async () => {
+    setLoadingTelemetry(true);
+    try {
+      const [statusRes, logsRes, mailRes] = await Promise.all([
+        api.getDatabaseStatus(),
+        api.getSecurityAuditLogs(),
+        api.getEmailLogs()
+      ]);
+      if (statusRes) setDbStatus(statusRes);
+      setAuditLogs(logsRes);
+      if (mailRes.success) {
+        setSenderEmail(mailRes.senderEmail);
+        setSmtpConfigured(mailRes.smtpConfigured);
+        setEmailLogs(mailRes.logs);
+      }
+    } finally {
+      setLoadingTelemetry(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshSystemTelemetry();
+  }, []);
+
+  const handleSendTestEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = testEmailTarget.trim();
+    if (!target || !target.includes('@')) {
+      setTestEmailFeedback({ ok: false, msg: 'Enter a valid Gmail or recipient email address.' });
+      return;
+    }
+    setSendingTestEmail(true);
+    setTestEmailFeedback(null);
+    try {
+      const res = await api.sendAdminTestEmail(target);
+      if (res.dispatched) {
+        setTestEmailFeedback({
+          ok: true,
+          msg: `Dispatched test email from ${res.sender || senderEmail} to ${target} (ID: ${res.messageId || 'ok'}).`
+        });
+        showToast(`Test email sent to ${target}`);
+      } else {
+        setTestEmailFeedback({
+          ok: false,
+          msg: res.error || `Logged queued entry (${res.status || 'not_dispatched'}). Set SMTP_PASS in Secrets for live SMTP delivery.`
+        });
+      }
+      await refreshSystemTelemetry();
+    } catch (err: any) {
+      setTestEmailFeedback({ ok: false, msg: err?.message || 'Test email request failed.' });
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
   const handleSaveDoctorChanges = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDoctor) return;
     onUpdateDoctor(editingDoctor);
-
     addActivityLog({
       actorType: 'admin',
-      actorName: 'System Admin',
-      action: 'Doctor Info Updated',
+      actorName: 'System Administrator',
+      action: 'Doctor Record Modified',
       category: 'status',
-      details: `Modified clinical parameters, schedule or fee for ${editingDoctor.name}.`,
+      details: `Updated clinical parameters for ${editingDoctor.name} (${editingDoctor.nmc_number}).`,
       status: 'completed'
     });
-    setActivityLogs(getActivityLogs());
-
-    showToast(`Updated doctor info for ${editingDoctor.name}`);
+    showToast(`Saved changes for ${editingDoctor.name}`);
     setEditingDoctor(null);
   };
 
-  // Patient Edit Handlers
   const handleSavePatientChanges = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPatient) return;
     onUpdatePatient(editingPatient);
-
     addActivityLog({
       actorType: 'admin',
-      actorName: 'System Admin',
-      action: 'Patient Dossier Updated',
+      actorName: 'System Administrator',
+      action: 'Account Record Modified',
       category: 'status',
-      details: `Admin modified profile, contact or emergency SOS for ${editingPatient.full_name}.`,
+      targetEmail: editingPatient.email,
+      details: `Updated account details for ${editingPatient.full_name} (${editingPatient.username}).`,
       status: 'completed'
     });
-    setActivityLogs(getActivityLogs());
-
-    showToast(`Updated patient profile for ${editingPatient.full_name}`);
+    showToast(`Updated account ${editingPatient.full_name}`);
     setEditingPatient(null);
+    setTimeout(() => {
+      refreshSystemTelemetry();
+    }, 600);
   };
 
-  // Appointment Edit Handlers
   const handleSaveAppointmentChanges = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAppointment) return;
     if (onUpdateAppointment) {
       onUpdateAppointment(editingAppointment);
     }
-
-    addActivityLog({
-      actorType: 'admin',
-      actorName: 'System Admin',
-      action: 'Appointment Rescheduled',
-      category: 'appointment',
-      details: `Admin rescheduled appointment #${editingAppointment.id} to ${editingAppointment.date} (${editingAppointment.time}).`,
-      status: 'completed'
-    });
-    setActivityLogs(getActivityLogs());
-
-    showToast(`Updated appointment for ${editingAppointment.patient_name}`);
+    showToast(`Updated appointment ${editingAppointment.id}`);
     setEditingAppointment(null);
   };
 
-  // Open Admin PIN Reset Modal for a Doctor
-  const handleDispatchDoctorReset = (doc: Doctor) => {
+  const handleOpenPinReset = (doc: Doctor) => {
     setDoctorPendingPinReset(doc);
     setAdminResetPinValue('');
     setAdminResetPinError('');
   };
 
-  const handleConfirmAdminDoctorPinReset = async (e: React.FormEvent) => {
+  const handleConfirmPinReset = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!doctorPendingPinReset) return;
     const newPin = adminResetPinValue.trim();
     if (newPin.length < 4 || newPin.length > 16) {
-      setAdminResetPinError('New practitioner PIN must be 4 to 16 characters.');
+      setAdminResetPinError('Practitioner PIN must be 4 to 16 characters.');
       return;
     }
-
     setIsResettingDocPin(true);
     setAdminResetPinError('');
     try {
@@ -202,100 +261,24 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
       if (res.doctor) {
         onUpdateDoctor(res.doctor);
       }
-      addActivityLog({
-        actorType: 'admin',
-        actorName: 'System Admin',
-        action: 'Doctor PIN Reset',
-        category: 'security',
-        details: `Issued new practitioner PIN for ${doctorPendingPinReset.name} (${doctorPendingPinReset.nmc_number}).`,
-        status: 'completed'
-      });
-      setActivityLogs(getActivityLogs());
-      showToast(`Security PIN updated for ${doctorPendingPinReset.name}!`);
+      showToast(`Practitioner PIN updated for ${doctorPendingPinReset.name}`);
       setDoctorPendingPinReset(null);
       setAdminResetPinValue('');
+      refreshSystemTelemetry();
     } catch (err: any) {
-      setAdminResetPinError(err?.message || 'Network error resetting PIN.');
+      setAdminResetPinError(err?.message || 'Network error resetting practitioner PIN.');
     } finally {
       setIsResettingDocPin(false);
     }
   };
 
-  // Dynamic Live Action Triggers
-  const handleTriggerLiveBooking = () => {
-    const randomDoctor = doctors[0] || { name: 'Dr. Bhagwan Koirala', id: 'doc_001', fee_npr: 1500, specialty: 'Cardiothoracic Surgery' };
-    const simulatedApt: Appointment = {
-      id: `apt_${Date.now()}`,
-      patient_username: 'nepal',
-      patient_name: 'Nepal Parajuli',
-      doctor_id: randomDoctor.id,
-      doctor_name: randomDoctor.name,
-      specialty: randomDoctor.specialty,
-      hospital: randomDoctor.hospital || 'Shahid Gangalal Hospital',
-      date: new Date().toISOString().split('T')[0],
-      time: '03:30 PM',
-      type: 'Video Consultation',
-      status: 'Confirmed',
-      symptoms: 'Dynamic teleconsultation initiated by admin control simulator.',
-      fee_npr: randomDoctor.fee_npr
-    };
-
-    if (onUpdateAppointment) {
-      onUpdateAppointment(simulatedApt);
-    }
-
-    addActivityLog({
-      actorType: 'patient',
-      actorName: 'Nepal Parajuli',
-      action: 'Dynamic Consultation Scheduled',
-      category: 'appointment',
-      details: `Real-time booking created with ${randomDoctor.name} for 03:30 PM.`,
-      status: 'completed'
-    });
-    setActivityLogs(getActivityLogs());
-    showToast(`Dynamic booking simulated for Nepal Parajuli with ${randomDoctor.name}!`);
-  };
-
-  const handleTriggerLiveVitalsLog = () => {
-    addActivityLog({
-      actorType: 'patient',
-      actorName: 'Nepal Parajuli',
-      action: 'Dynamic Vitals Telemetry Synced',
-      category: 'vitals',
-      details: 'SpO2 sensor synced: 99%, Resting BP: 122/82 mmHg, Pulse: 72 bpm in Kathmandu.',
-      status: 'completed'
-    });
-    setActivityLogs(getActivityLogs());
-    showToast('Dynamic vitals logged to Nepal Parajuli Personal Health Vault!');
-  };
-
-  const handleSendBroadcast = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!broadcastMessage.trim()) return;
-
-    addActivityLog({
-      actorType: 'admin',
-      actorName: 'System Admin',
-      action: 'System-wide Urgent Bulletin Broadcast',
-      category: 'broadcast',
-      details: broadcastMessage.trim(),
-      status: 'completed'
-    });
-    setActivityLogs(getActivityLogs());
-    showToast('Urgent medical broadcast published across all portals!');
-    setBroadcastMessage('');
-    setShowBroadcastModal(false);
-  };
-
-  // Add New Doctor Submit
   const handleCreateDoctorSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDocName.trim() || !newDocNmc.trim()) return;
     if (newDocPin.trim().length < 4) {
-      showToast('Initial doctor security PIN must be at least 4 characters.');
+      showToast('Initial practitioner PIN must be at least 4 characters.');
       return;
     }
-
     const newDoc: Doctor = {
       id: `doc_${Date.now()}`,
       name: newDocName.trim().startsWith('Dr.') ? newDocName.trim() : `Dr. ${newDocName.trim()}`,
@@ -310,898 +293,902 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
       available: true,
       rating: 5.0,
       reviews_count: 1,
-      languages: ['Nepali', 'English'],
+      languages: ['English', 'Nepali'],
       schedule: newDocSchedule.trim(),
       pinConfigured: true
     };
-
     onAddDoctor(newDoc, newDocPin.trim());
-
-    addActivityLog({
-      actorType: 'admin',
-      actorName: 'System Admin',
-      action: 'New Doctor Onboarded',
-      category: 'status',
-      details: `Added certified specialist ${newDoc.name} (${newDoc.nmc_number}) to directory.`,
-      status: 'completed'
-    });
-    setActivityLogs(getActivityLogs());
-
-    showToast(`Added ${newDoc.name} (${newDoc.nmc_number})`);
+    showToast(`Registered ${newDoc.name} (${newDoc.nmc_number})`);
     setShowAddDoctorModal(false);
     setNewDocName('');
     setNewDocNmc('');
     setNewDocPin('');
+    setTimeout(() => refreshSystemTelemetry(), 500);
   };
 
-  const patientUsers = users.filter((u) => u.role === 'patient');
+  const q = searchQuery.trim().toLowerCase();
 
-  const filteredDoctors = doctors.filter(
-    (d) =>
-      d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.specialty.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.nmc_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.hospital.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredUsers = useMemo(() => {
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        u.full_name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        (u.email && u.email.toLowerCase().includes(q)) ||
+        u.role.toLowerCase().includes(q) ||
+        (u.district && u.district.toLowerCase().includes(q))
+    );
+  }, [users, q]);
 
-  const filteredPatients = patientUsers.filter(
-    (p) =>
-      p.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.phone.includes(searchQuery) ||
-      (p.email && p.email.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (p.district && p.district.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const filteredDoctors = useMemo(() => {
+    if (!q) return doctors;
+    return doctors.filter(
+      (d) =>
+        d.name.toLowerCase().includes(q) ||
+        d.nmc_number.toLowerCase().includes(q) ||
+        d.specialty.toLowerCase().includes(q) ||
+        d.hospital.toLowerCase().includes(q)
+    );
+  }, [doctors, q]);
 
-  const filteredAppointments = appointments.filter(
-    (a) =>
-      a.patient_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.doctor_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.status.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (a.symptoms && a.symptoms.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const filteredAppointments = useMemo(() => {
+    if (!q) return appointments;
+    return appointments.filter(
+      (a) =>
+        a.patient_name.toLowerCase().includes(q) ||
+        a.doctor_name.toLowerCase().includes(q) ||
+        a.status.toLowerCase().includes(q) ||
+        a.date.includes(q)
+    );
+  }, [appointments, q]);
 
-  const filteredActivityLogs = activityLogs.filter((log) => {
-    if (activityFilter === 'patient' && log.actorType !== 'patient') return false;
-    if (activityFilter === 'doctor' && log.actorType !== 'doctor') return false;
-    if (activityFilter === 'security' && log.category !== 'security') return false;
-    if (searchQuery) {
-      return (
-        log.actorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        log.action.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        log.details.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    }
-    return true;
-  });
+  const filteredAuditLogs = useMemo(() => {
+    return auditLogs.filter((l) => {
+      if (auditFilter !== 'all' && l.severity !== auditFilter) return false;
+      if (q) {
+        return (
+          l.event.toLowerCase().includes(q) ||
+          l.actor.toLowerCase().includes(q) ||
+          l.details.toLowerCase().includes(q) ||
+          l.ip.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [auditLogs, auditFilter, q]);
 
-  return (
-    <div className="space-y-6 animate-in fade-in max-w-7xl mx-auto px-2 sm:px-4">
-      {/* Modern High-Tech Brand Header & Overview */}
-      <div className="rounded-[24px] bg-slate-900 text-white p-5 sm:p-6 shadow-xl border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-        <div className="flex items-center gap-4">
-          <Logo size={48} showBadge={false} />
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">
-                System Administrator Console
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-black uppercase tracking-wider border border-indigo-400/30">
-                Live Dynamic Control
-              </span>
+  const activeMeta = RAIL_ITEMS.find((i) => i.id === activeSection) || RAIL_ITEMS[0];
+
+  const renderRailContent = () => (
+    <div className="flex flex-col h-full">
+      <div className="h-14 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+        {!railCollapsed && (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-teal-600 text-white flex items-center justify-center shrink-0">
+              <Server className="w-4 h-4" />
             </div>
-            <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-              Real-time monitoring and active operational control over patient bookings, doctor certifications, activity telemetry, and access recovery.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 self-start md:self-auto flex-wrap">
-          <button
-            onClick={() => setShowBroadcastModal(true)}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-600/30 flex items-center gap-1.5 transition-all cursor-pointer"
-          >
-            <Radio className="w-4 h-4 text-white" />
-            <span>Broadcast Bulletin</span>
-          </button>
-
-          <button
-            onClick={() => setShowAddDoctorModal(true)}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-600/30 flex items-center gap-1.5 transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>+ Add Doctor</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Tabs & Search Controls */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex items-center p-1 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 overflow-x-auto scrollbar-none shadow-xs">
-          <button
-            onClick={() => setActiveTab('activity')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap min-h-[40px] ${
-              activeTab === 'activity'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Activity className="w-4 h-4" />
-            <span>Live Activity Control ({activityLogs.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('doctors')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap min-h-[40px] ${
-              activeTab === 'doctors'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Stethoscope className="w-4 h-4" />
-            <span>Doctors ({doctors.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('patients')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap min-h-[40px] ${
-              activeTab === 'patients'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Patients ({patientUsers.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('appointments')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap min-h-[40px] ${
-              activeTab === 'appointments'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Calendar className="w-4 h-4" />
-            <span>Appointments ({appointments.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('backups')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap min-h-[40px] ${
-              activeTab === 'backups'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Database className="w-4 h-4" />
-            <span>Auto-Backups & Recovery</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('seo')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap min-h-[40px] ${
-              activeTab === 'seo'
-                ? 'bg-teal-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Globe className="w-4 h-4" />
-            <span>SEO &amp; Sitemap</span>
-          </button>
-        </div>
-
-        <div className="relative flex-1 sm:max-w-xs">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search records, logs or doctors..."
-            className="w-full pl-9 pr-4 py-2.5 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600 shadow-xs"
-          />
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* TAB 0: LIVE ACTIVITY STREAM & DYNAMIC CONTROL */}
-      {/* ========================================================================= */}
-      {activeTab === 'activity' && (
-        <div className="space-y-4">
-          {/* Quick Simulation & Control Panel */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <Zap className="w-4 h-4 text-amber-500" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Dynamic Activity Controller &amp; Event Injector
-                </h3>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
+                XENON ADMIN
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Simulate and inject dynamic events to control user sessions and verify real-time platform reactivity.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                onClick={handleTriggerLiveBooking}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-bold text-xs border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer flex items-center gap-1.5"
-              >
-                <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                <span>+ Simulate Live Booking</span>
-              </button>
-
-              <button
-                onClick={handleTriggerLiveVitalsLog}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs border border-emerald-200 dark:border-emerald-800 transition-colors cursor-pointer flex items-center gap-1.5"
-              >
-                <Activity className="w-3.5 h-3.5 text-emerald-600" />
-                <span>+ Log Vitals (Nepal Parajuli)</span>
-              </button>
-
-              <button
-                onClick={() => handleDispatchDoctorReset(doctors[0])}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs border border-indigo-200 dark:border-indigo-800 transition-colors cursor-pointer flex items-center gap-1.5"
-              >
-                <Mail className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Send Security Reset</span>
-              </button>
+              <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                SYSTEM OPERATIONS
+              </div>
             </div>
           </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setRailCollapsed((p) => !p)}
+          className="hidden lg:flex w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-800 items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+          aria-label={railCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+        >
+          {railCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </button>
+      </div>
 
-          {/* Activity Category Filters */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {(['all', 'patient', 'doctor', 'security'] as const).map((filter) => (
-              <button
-                key={filter}
-                onClick={() => setActivityFilter(filter)}
-                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold capitalize transition-all cursor-pointer border ${
-                  activityFilter === filter
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 border-transparent shadow-xs'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                {filter === 'all' ? 'All Activities' : `${filter} events`}
-              </button>
-            ))}
-          </div>
-
-          {/* Activity Stream Feed */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-xs overflow-hidden">
-            <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                Showing {filteredActivityLogs.length} dynamic system events:
-              </span>
-              <button
-                onClick={() => {
-                  setActivityLogs(getActivityLogs());
-                  showToast('Activity stream refreshed.');
-                }}
-                className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh Stream</span>
-              </button>
-            </div>
-
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredActivityLogs.map((log) => (
-                <div key={log.id} className="p-4 hover:bg-slate-50/70 dark:hover:bg-slate-900/50 transition-colors flex items-start justify-between gap-4">
-                  <div className="flex items-start gap-3">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 ${
-                        log.actorType === 'doctor'
-                          ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                          : log.actorType === 'patient'
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                          : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300'
-                      }`}
-                    >
-                      {log.actorType === 'doctor' ? '👨‍⚕️' : log.actorType === 'patient' ? '🧑‍💼' : '🛡️'}
-                    </div>
-
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">
-                          {log.actorName}
-                        </span>
-                        <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                          {log.action}
-                        </span>
-                        {log.targetEmail && (
-                          <span className="px-2 py-0.2 rounded-full text-[10px] font-mono text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800">
-                            ✉️ {log.targetEmail}
-                          </span>
-                        )}
-                      </div>
-
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                        {log.details}
-                      </p>
-
-                      <span className="text-[10px] text-slate-400 font-mono mt-1 block">
-                        {log.timestamp}
-                      </span>
-                    </div>
-                  </div>
-
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
-                    Live Synced
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB 1: DOCTORS MONITORING & ACTIVE CONTROL */}
-      {/* ========================================================================= */}
-      {activeTab === 'doctors' && (
-        <div className="space-y-3">
-          {/* Header Action Banner */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Stethoscope className="w-4 h-4 text-blue-600" />
-                <span>NMC Certified Doctors Directory ({filteredDoctors.length} Specialists)</span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Onboard new licensed practitioners, configure distinct security PINs, toggle live OPD availability, or adjust consultation fees.
-              </p>
-            </div>
+      <nav className="flex-1 p-2.5 space-y-1 overflow-y-auto" aria-label="System Console Navigation">
+        {RAIL_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeSection === item.id;
+          return (
             <button
-              onClick={() => setShowAddDoctorModal(true)}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition-all cursor-pointer self-start sm:self-auto shrink-0"
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setActiveSection(item.id);
+                setMobileRailOpen(false);
+              }}
+              title={railCollapsed ? item.label : undefined}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
+                active
+                  ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+              }`}
             >
-              <Plus className="w-4 h-4" />
-              <span>+ Add New Doctor</span>
-            </button>
-          </div>
-
-          {/* Desktop & Tablet Table View */}
-          <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-xs">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-bold uppercase text-[10px]">
-                  <th className="py-3 px-4">Doctor &amp; License</th>
-                  <th className="py-3 px-4">Specialty &amp; Hospital</th>
-                  <th className="py-3 px-4">Fee (NPR)</th>
-                  <th className="py-3 px-4">Security Access</th>
-                  <th className="py-3 px-4">OPD Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredDoctors.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/50 transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white">{doc.name}</div>
-                      <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 font-bold">
-                        {doc.nmc_number}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
-                      <div className="font-medium text-slate-900 dark:text-white">{doc.specialty}</div>
-                      <div className="text-[11px] text-slate-500">{doc.hospital}</div>
-                    </td>
-                    <td className="py-3 px-4 font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                      NPR {doc.fee_npr}
-                    </td>
-                    <td className="py-3 px-4">
-                      {/* NO PLAINTEXT PASSWORD! Secure Reset button */}
-                      <button
-                        onClick={() => handleDispatchDoctorReset(doc)}
-                        className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-bold text-[11px] flex items-center gap-1 border border-blue-200 dark:border-blue-800 cursor-pointer"
-                        title="Send reset link to nepal.parajuli.77@gmail.com"
-                      >
-                        <Lock className="w-3 h-3 text-blue-600" />
-                        <span>Reset via Email</span>
-                      </button>
-                    </td>
-                    <td className="py-3 px-4">
-                      <button
-                        onClick={() => {
-                          const updated = { ...doc, available: !doc.available };
-                          onUpdateDoctor(updated);
-                          addActivityLog({
-                            actorType: 'admin',
-                            actorName: 'System Admin',
-                            action: 'Doctor OPD Availability Changed',
-                            category: 'status',
-                            details: `${doc.name} status toggled to ${updated.available ? 'Available' : 'Busy'}.`,
-                            status: 'completed'
-                          });
-                          setActivityLogs(getActivityLogs());
-                          showToast(`${doc.name} set to ${updated.available ? 'Available' : 'Busy'}`);
-                        }}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
-                          doc.available
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                            : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-400'
-                        }`}
-                        title="Click to toggle availability"
-                      >
-                        {doc.available ? '● Available' : '○ Busy'}
-                      </button>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => setEditingDoctor(doc)}
-                          className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Change Info</span>
-                        </button>
-                        <button
-                          onClick={() => setDoctorPendingDelete(doc)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
-                          title="Delete Doctor"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Screen Card View */}
-          <div className="md:hidden space-y-3">
-            {filteredDoctors.map((doc) => (
-              <div
-                key={doc.id}
-                className="p-4 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-xs space-y-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-white">{doc.name}</h3>
-                    <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 font-bold">
-                      {doc.nmc_number}
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      doc.available
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                        : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-400'
+              <Icon className="w-4 h-4 shrink-0" />
+              {!railCollapsed && (
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold truncate">{item.label}</div>
+                  <div
+                    className={`text-[10px] truncate ${
+                      active ? 'text-slate-300 dark:text-teal-100' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    {doc.available ? 'Available' : 'Busy'}
-                  </span>
-                </div>
-
-                <div className="text-xs text-slate-600 dark:text-slate-300">
-                  <p className="font-medium text-slate-900 dark:text-white">{doc.specialty}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">{doc.hospital}</p>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-                  <div>
-                    <span className="text-[11px] text-slate-500">Fee: </span>
-                    <span className="font-bold text-slate-900 dark:text-white">NPR {doc.fee_npr}</span>
+                    {item.subtitle}
                   </div>
-                  <button
-                    onClick={() => handleDispatchDoctorReset(doc)}
-                    className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Mail className="w-3 h-3" />
-                    <span>Reset Access</span>
-                  </button>
                 </div>
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
-                <div className="pt-2 flex items-center gap-2">
-                  <button
-                    onClick={() => setEditingDoctor(doc)}
-                    className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Change Info</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      const updated = { ...doc, available: !doc.available };
-                      onUpdateDoctor(updated);
-                      showToast(`${doc.name} set to ${updated.available ? 'Available' : 'Busy'}`);
-                    }}
-                    className="px-3 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    Toggle Status
-                  </button>
-                  <button
-                    onClick={() => setDoctorPendingDelete(doc)}
-                    className="p-2 min-h-[40px] rounded-xl text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
+      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
+        {!railCollapsed && (
+          <div className="px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px]">
+            <div className="font-semibold text-slate-700 dark:text-slate-200">Session Policy</div>
+            <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+              English Only · Password Per Entry
+            </div>
           </div>
+        )}
+        <button
+          type="button"
+          onClick={onLockConsole}
+          className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Lock className="w-3.5 h-3.5 shrink-0" />
+          {!railCollapsed && <span>Lock Console</span>}
+        </button>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5 shrink-0" />
+          {!railCollapsed && <span>Sign Out to Portal</span>}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      className="min-h-screen w-full flex bg-slate-50 dark:bg-[#070B12] text-slate-900 dark:text-slate-100"
+      style={{ fontFamily: "'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif" }}
+    >
+      {/* Desktop Left System Rail */}
+      <aside
+        className={`hidden lg:flex flex-col shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B111E] transition-all duration-200 ${
+          railCollapsed ? 'w-16' : 'w-64'
+        }`}
+      >
+        {renderRailContent()}
+      </aside>
+
+      {/* Mobile Slide-Over System Rail */}
+      {mobileRailOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-black/60" onClick={() => setMobileRailOpen(false)} />
+          <aside className="relative z-10 w-64 max-w-[80vw] h-full bg-white dark:bg-[#0B111E] border-r border-slate-200 dark:border-slate-800 flex flex-col">
+            {renderRailContent()}
+          </aside>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 2: PATIENTS MONITORING & DYNAMIC CONTROL */}
-      {/* ========================================================================= */}
-      {activeTab === 'patients' && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {filteredPatients.map((pat) => (
-              <div
-                key={pat.id}
-                className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-white flex items-center justify-center font-bold text-sm shadow-xs shrink-0">
-                        {pat.full_name.charAt(0)}
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                          {pat.full_name}
-                        </h3>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            ID: {pat.id}
-                          </span>
-                          <span className="text-[10px] text-slate-400">•</span>
-                          <span className="text-[10px] font-bold text-red-600 dark:text-red-400">
-                            🩸 {pat.blood_group || 'O+'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+      {/* Main Content Shell */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+        {/* Top System Operations Header */}
+        <header className="h-14 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B111E] flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileRailOpen(true)}
+              className="lg:hidden h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white truncate">
+                <span className="text-slate-400 font-mono text-[11px] hidden sm:inline">SYS /</span>
+                <span>{activeMeta.label}</span>
+              </div>
+            </div>
+          </div>
 
+          <div className="flex items-center gap-2">
+            <div className="relative hidden md:block w-60">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter records, logs, email..."
+                className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={refreshSystemTelemetry}
+              disabled={loadingTelemetry}
+              className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingTelemetry ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer"
+              aria-label="Toggle color mode"
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onLockConsole}
+              className="lg:hidden h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Lock</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Workspace Canvas */}
+        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-5 overflow-x-hidden">
+          {/* Mobile Search Input */}
+          <div className="relative md:hidden">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter records, logs, email..."
+              className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+
+          {/* SECTION 1: SYSTEM TELEMETRY & GMAIL DISPATCH ENGINE */}
+          {activeSection === 'overview' && (
+            <div className="space-y-5">
+              {/* 4-Column Server KPIs */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="p-4 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Registered Accounts
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {dbStatus?.usersCount ?? users.length}
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                    {dbStatus?.engine || 'ACID File Storage'}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Practitioners &amp; Hospitals
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {dbStatus?.doctorsCount ?? doctors.length}
+                    <span className="text-sm font-normal text-slate-400 ml-2">
+                      / {dbStatus?.hospitalsCount ?? 8} hosp
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                    NMC Verified Registry
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Appointments &amp; Rx
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {dbStatus?.appointmentsCount ?? appointments.length}
+                    <span className="text-sm font-normal text-slate-400 ml-2">
+                      / {prescriptions.length} rx
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                    {dbStatus?.totalVitalsPoints ?? 0} vitals points
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Audit Events Logged
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {dbStatus?.securityLogsCount ?? auditLogs.length}
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                    {emailLogs.length} outbound emails
+                  </div>
+                </div>
+              </div>
+
+              {/* Automated Gmail Dispatch Engine (aaravpr2011.alt@gmail.com) */}
+              <div className="rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Automated Gmail Dispatch Engine
+                      </h2>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                          smtpConfigured
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                            : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                        }`}
+                      >
+                        {smtpConfigured ? 'SMTP Active' : 'Requires SMTP_PASS Secret'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      Outbound sender: <span className="font-mono text-slate-800 dark:text-slate-200">{senderEmail}</span> · Triggered automatically when users add/link Gmail, sign in with Google, register, request OTP, or confirm appointments.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  <form onSubmit={handleSendTestEmail} className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="email"
+                      required
+                      value={testEmailTarget}
+                      onChange={(e) => setTestEmailTarget(e.target.value)}
+                      placeholder="Enter recipient Gmail to verify live dispatch (e.g. user@gmail.com)"
+                      className="flex-1 h-10 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
                     <button
-                      onClick={() => setEditingPatient(pat)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                      type="submit"
+                      disabled={sendingTestEmail}
+                      className="h-10 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>Change Info</span>
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{sendingTestEmail ? 'Dispatching...' : 'Send Diagnostic Email'}</span>
                     </button>
-                  </div>
+                  </form>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300 pt-3 border-t border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="font-medium text-slate-900 dark:text-white">{pat.phone}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 truncate">
-                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{pat.email || 'None'}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span>{pat.district || 'Kathmandu'}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-red-600 dark:text-red-400 font-bold">
-                      <span className="text-[10px] px-1 rounded bg-red-100 dark:bg-red-950/70">SOS</span>
-                      <span className="truncate">{pat.emergency_contact || '+977-9841234567'}</span>
-                    </div>
-                  </div>
-
-                  {pat.allergies && pat.allergies.length > 0 && (
-                    <div className="mt-2.5 flex items-center gap-1 flex-wrap text-[11px]">
-                      <span className="text-slate-400 font-medium">Allergies:</span>
-                      {pat.allergies.map((all, i) => (
-                        <span
-                          key={i}
-                          className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-medium text-[10px] border border-amber-200 dark:border-amber-900"
-                        >
-                          {all}
-                        </span>
-                      ))}
+                  {testEmailFeedback && (
+                    <div
+                      className={`p-3 rounded-lg border text-xs flex items-start gap-2 ${
+                        testEmailFeedback.ok
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                      }`}
+                    >
+                      {testEmailFeedback.ok ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <span>{testEmailFeedback.msg}</span>
                     </div>
                   )}
-                </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-                  <span className="text-[11px] text-slate-500">
-                    Age: {pat.age || 28} • {pat.gender || 'Male'}
-                  </span>
-                  <button
-                    onClick={() => {
-                      onSwitchUserSession(pat);
-                      onNavigate('dashboard');
-                    }}
-                    className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer flex items-center gap-1"
-                  >
-                    <span>View Health Vault</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
+                  {/* Dispatch Audit Table */}
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          <th className="py-2.5 px-3">Timestamp</th>
+                          <th className="py-2.5 px-3">Recipient</th>
+                          <th className="py-2.5 px-3">Category</th>
+                          <th className="py-2.5 px-3">Provider</th>
+                          <th className="py-2.5 px-3">Status</th>
+                          <th className="py-2.5 px-3">Detail</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {emailLogs.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-6 text-center text-slate-500 dark:text-slate-400">
+                              No outbound email events recorded yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          emailLogs.slice(0, 12).map((entry) => (
+                            <tr key={entry.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                              <td className="py-2 px-3 font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
+                                {new Date(entry.timestamp).toLocaleString()}
+                              </td>
+                              <td className="py-2 px-3 font-mono text-slate-900 dark:text-slate-100">
+                                {entry.to}
+                              </td>
+                              <td className="py-2 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                                {entry.category}
+                              </td>
+                              <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                                {entry.provider}
+                              </td>
+                              <td className="py-2 px-3">
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${
+                                    entry.status === 'sent'
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                      : entry.status === 'queued_missing_smtp_pass'
+                                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                                      : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300'
+                                  }`}
+                                >
+                                  {entry.status}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs">
+                                {entry.error || entry.messageId || entry.subject}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {/* ========================================================================= */}
-      {/* TAB 3: APPOINTMENTS MONITORING */}
-      {/* ========================================================================= */}
-      {activeTab === 'appointments' && (
-        <div className="space-y-3">
-          {appointments.length === 0 ? (
-            <div className="p-8 text-center bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800">
-              <Calendar className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-300">No appointments scheduled yet.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-xs">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-bold uppercase text-[10px]">
-                    <th className="py-3 px-4">Patient</th>
-                    <th className="py-3 px-4">Doctor</th>
-                    <th className="py-3 px-4">Date &amp; Time</th>
-                    <th className="py-3 px-4">Type</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Change Info</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredAppointments.map((apt) => (
-                    <tr key={apt.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/50 transition-colors">
-                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
-                        {apt.patient_name}
-                      </td>
-                      <td className="py-3 px-4 text-indigo-600 dark:text-indigo-400 font-bold">
-                        {apt.doctor_name}
-                      </td>
-                      <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
-                        {apt.date} ({apt.time})
-                      </td>
-                      <td className="py-3 px-4 text-slate-500">
-                        {apt.type}
-                      </td>
-                      <td className="py-3 px-4">
-                        <select
-                          value={apt.status}
-                          onChange={(e) => {
-                            if (onUpdateAppointment) {
-                              const updated: Appointment = {
-                                ...apt,
-                                status: e.target.value as Appointment['status']
-                              };
-                              onUpdateAppointment(updated);
-                              showToast(`Status updated to ${updated.status} for ${apt.patient_name}`);
-                            }
-                          }}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-bold border focus:outline-none cursor-pointer ${
-                            apt.status === 'Confirmed'
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800'
-                              : apt.status === 'Completed'
-                              ? 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/70 dark:text-blue-300 dark:border-blue-800'
-                              : 'bg-red-50 text-red-800 border-red-200 dark:bg-red-950/70 dark:text-red-300 dark:border-red-800'
-                          }`}
-                        >
-                          <option value="Confirmed">Confirmed</option>
-                          <option value="Completed">Completed</option>
-                          <option value="Cancelled">Cancelled</option>
-                        </select>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          onClick={() => setEditingAppointment(apt)}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Reschedule / Edit</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {/* Cryptographic Security Controls Summary */}
+              <div className="p-5 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Password Hashing</div>
+                  <div className="mt-1 font-mono font-semibold text-slate-900 dark:text-white">
+                    {dbStatus?.security?.password_encryption || 'PBKDF2-HMAC-SHA512 (310k)'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Session Tokens</div>
+                  <div className="mt-1 font-mono font-semibold text-slate-900 dark:text-white">
+                    {dbStatus?.security?.session_tokens || 'HMAC-SHA256 In-Memory Bearer'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Admin Console Lock</div>
+                  <div className="mt-1 font-mono font-semibold text-slate-900 dark:text-white">
+                    Password Required Every Entry
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Google OAuth Verify</div>
+                  <div className="mt-1 font-mono font-semibold text-slate-900 dark:text-white">
+                    RS256 x509 Signature + Aud Check
+                  </div>
+                </div>
+              </div>
             </div>
           )}
-        </div>
-      )}
 
-      {/* ========================================================================= */}
-      {/* TAB 4: SYSTEM BACKUPS & DATA RECOVERY PANEL */}
-      {/* ========================================================================= */}
-      {activeTab === 'backups' && (
-        <BackupsConsoleTabView showToast={showToast} />
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB 5: DYNAMIC SITEMAP & SEO INDEXATION MANAGER */}
-      {/* ========================================================================= */}
-      {activeTab === 'seo' && (
-        <SitemapConsoleTabView showToast={showToast} />
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL: BROADCAST EMERGENCY BULLETIN */}
-      {/* ========================================================================= */}
-      {showBroadcastModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl animate-in fade-in">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Radio className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  Broadcast Urgent Bulletin
-                </h3>
+          {/* SECTION 2: ACCOUNTS & RBAC */}
+          {activeSection === 'accounts' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Accounts &amp; Role Access Registry ({filteredUsers.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Adding or updating a user email triggers automated confirmation from <span className="font-mono">{senderEmail}</span>.
+                  </p>
+                </div>
               </div>
-              <button
-                onClick={() => setShowBroadcastModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+
+              <div className="overflow-x-auto rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-4">Account &amp; ID</th>
+                      <th className="py-3 px-4">Role</th>
+                      <th className="py-3 px-4">Email / Gmail</th>
+                      <th className="py-3 px-4">Phone &amp; District</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {filteredUsers.map((u) => (
+                      <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900 dark:text-white">{u.full_name}</div>
+                          <div className="text-[11px] font-mono text-slate-500">
+                            @{u.username} · {u.id}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-block px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-[11px]">
+                            {u.role}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
+                          {u.email || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                          <div className="font-mono text-[11px]">{u.phone || '—'}</div>
+                          <div className="text-[11px] text-slate-500">{u.district || 'Kathmandu'}</div>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setEditingPatient(u)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
+          )}
 
-            <form onSubmit={handleSendBroadcast} className="mt-4 space-y-3.5 text-xs">
-              <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                  Urgent Notice Message
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={broadcastMessage}
-                  onChange={(e) => setBroadcastMessage(e.target.value)}
-                  placeholder="e.g. Kathmandu Valley High-Altitude Dengue Advisory & 24/7 Red Cross dispatch active..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {/* SECTION 3: DOCTOR REGISTRY */}
+          {activeSection === 'doctors' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    NMC Practitioner Registry ({filteredDoctors.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Manage licensed specialists, availability flags, fees, and hashed workspace PINs.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setShowBroadcastModal(false)}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
+                  onClick={() => setShowAddDoctorModal(true)}
+                  className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Send Broadcast</span>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Doctor</span>
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
 
-      {/* ========================================================================= */}
-      {/* MODAL 1: CHANGE DOCTOR INFO */}
-      {/* ========================================================================= */}
-      {editingDoctor && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl animate-in fade-in max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Stethoscope className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  Change Doctor Information
-                </h3>
+              <div className="overflow-x-auto rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-4">Practitioner &amp; NMC</th>
+                      <th className="py-3 px-4">Specialty &amp; Hospital</th>
+                      <th className="py-3 px-4">Fee (NPR)</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {filteredDoctors.map((doc) => (
+                      <tr key={doc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900 dark:text-white">{doc.name}</div>
+                          <div className="text-[11px] font-mono text-teal-700 dark:text-teal-400">{doc.nmc_number}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="text-slate-900 dark:text-slate-100">{doc.specialty}</div>
+                          <div className="text-[11px] text-slate-500">{doc.hospital}</div>
+                        </td>
+                        <td className="py-3 px-4 font-mono tabular-nums font-semibold">
+                          NPR {doc.fee_npr}
+                        </td>
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = { ...doc, available: !doc.available };
+                              onUpdateDoctor(updated);
+                              showToast(`${doc.name} set to ${updated.available ? 'Available' : 'Busy'}`);
+                            }}
+                            className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
+                              doc.available
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {doc.available ? 'Available' : 'Busy'}
+                          </button>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPinReset(doc)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>Set PIN</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingDoctor(doc)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDoctorPendingDelete(doc)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                              aria-label={`Remove ${doc.name}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <button
-                onClick={() => setEditingDoctor(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
+            </div>
+          )}
+
+          {/* SECTION 4: APPOINTMENTS & SYNC */}
+          {activeSection === 'appointments' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Consultation Records &amp; Sync ({filteredAppointments.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Server-persisted booking records across online video rooms and hospital OPD visits.
+                </p>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-4">Patient</th>
+                      <th className="py-3 px-4">Doctor</th>
+                      <th className="py-3 px-4">Schedule</th>
+                      <th className="py-3 px-4">Mode</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {filteredAppointments.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                          No matching appointments found.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredAppointments.map((apt) => (
+                        <tr key={apt.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                          <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
+                            {apt.patient_name}
+                          </td>
+                          <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
+                            {apt.doctor_name}
+                          </td>
+                          <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-300">
+                            {apt.date} · {apt.time}
+                          </td>
+                          <td className="py-3 px-4 text-slate-500">{apt.type}</td>
+                          <td className="py-3 px-4">
+                            <select
+                              aria-label={`Status for ${apt.patient_name}`}
+                              value={apt.status}
+                              onChange={(e) => {
+                                if (onUpdateAppointment) {
+                                  const updated: Appointment = {
+                                    ...apt,
+                                    status: e.target.value as Appointment['status']
+                                  };
+                                  onUpdateAppointment(updated);
+                                  showToast(`Appointment status updated to ${updated.status}`);
+                                }
+                              }}
+                              className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold cursor-pointer"
+                            >
+                              <option value="Confirmed">Confirmed</option>
+                              <option value="Completed">Completed</option>
+                              <option value="Cancelled">Cancelled</option>
+                            </select>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setEditingAppointment(apt)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 5: SECURITY & AUDIT LOGS */}
+          {activeSection === 'security' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Server Security Audit Log ({filteredAuditLogs.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Immutable event stream covering admin unlocks, Google verification, lockouts, and profile updates.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(['all', 'info', 'warning', 'critical'] as const).map((sev) => (
+                    <button
+                      key={sev}
+                      type="button"
+                      onClick={() => setAuditFilter(sev)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize cursor-pointer border ${
+                        auditFilter === sev
+                          ? 'bg-slate-900 dark:bg-teal-600 text-white border-transparent'
+                          : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {sev}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-2.5 px-4">Timestamp</th>
+                      <th className="py-2.5 px-3">Event</th>
+                      <th className="py-2.5 px-3">Severity</th>
+                      <th className="py-2.5 px-3">Actor</th>
+                      <th className="py-2.5 px-3">Source IP</th>
+                      <th className="py-2.5 px-4">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {filteredAuditLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                          No audit events match the active filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredAuditLogs.map((log) => (
+                        <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                          <td className="py-2.5 px-4 font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
+                            {new Date(log.timestamp).toLocaleString()}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                            {log.event}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase ${
+                                log.severity === 'critical'
+                                  ? 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300'
+                                  : log.severity === 'warning'
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              {log.severity}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                            {log.actor}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums text-[11px] text-slate-500">
+                            {log.ip}
+                          </td>
+                          <td className="py-2.5 px-4 text-slate-600 dark:text-slate-300">
+                            {log.details}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 6: BACKUPS & RECOVERY */}
+          {activeSection === 'backups' && <BackupsConsoleTabView showToast={showToast} />}
+
+          {/* SECTION 7: SEO & SITEMAP */}
+          {activeSection === 'seo' && <SitemapConsoleTabView showToast={showToast} />}
+        </main>
+      </div>
+
+      {/* MODAL: EDIT DOCTOR */}
+      {editingDoctor && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold">Edit Doctor Profile</h3>
+              <button type="button" onClick={() => setEditingDoctor(null)} className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <form onSubmit={handleSaveDoctorChanges} className="mt-4 space-y-3.5 text-xs">
+            <form onSubmit={handleSaveDoctorChanges} className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Doctor Full Name</label>
+                <label className="block font-semibold mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={editingDoctor.name}
                   onChange={(e) => setEditingDoctor({ ...editingDoctor, name: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">NMC License</label>
+                  <label className="block font-semibold mb-1">NMC License</label>
                   <input
                     type="text"
                     required
                     value={editingDoctor.nmc_number}
                     onChange={(e) => setEditingDoctor({ ...editingDoctor, nmc_number: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-mono font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Security PIN Reset</label>
-                  <button
-                    type="button"
-                    onClick={() => handleDispatchDoctorReset(editingDoctor)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-xs hover:bg-blue-100 flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Mail className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Send Reset Email</span>
-                  </button>
+                  <label className="block font-semibold mb-1">Fee (NPR)</label>
+                  <input
+                    type="number"
+                    value={editingDoctor.fee_npr}
+                    onChange={(e) => setEditingDoctor({ ...editingDoctor, fee_npr: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
+                  />
                 </div>
               </div>
-
               <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Specialty</label>
+                <label className="block font-semibold mb-1">Specialty</label>
                 <input
                   type="text"
                   required
                   value={editingDoctor.specialty}
                   onChange={(e) => setEditingDoctor({ ...editingDoctor, specialty: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
-
               <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Hospital</label>
+                <label className="block font-semibold mb-1">Hospital</label>
                 <input
                   type="text"
                   required
                   value={editingDoctor.hospital}
                   onChange={(e) => setEditingDoctor({ ...editingDoctor, hospital: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Consultation Fee (NPR)</label>
-                  <input
-                    type="number"
-                    value={editingDoctor.fee_npr}
-                    onChange={(e) => setEditingDoctor({ ...editingDoctor, fee_npr: Number(e.target.value) })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">OPD Status</label>
-                  <select
-                    value={editingDoctor.available ? 'true' : 'false'}
-                    onChange={(e) => setEditingDoctor({ ...editingDoctor, available: e.target.value === 'true' })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                  >
-                    <option value="true">Available for OPD</option>
-                    <option value="false">Busy / In Surgery</option>
-                  </select>
-                </div>
-              </div>
-
               <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">OPD Schedule</label>
+                <label className="block font-semibold mb-1">OPD Schedule</label>
                 <input
                   type="text"
                   value={editingDoctor.schedule}
                   onChange={(e) => setEditingDoctor({ ...editingDoctor, schedule: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setEditingDoctor(null)}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
-                >
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button type="button" onClick={() => setEditingDoctor(null)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
-                >
+                <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer">
                   <Save className="w-3.5 h-3.5" />
-                  <span>Save Doctor Changes</span>
+                  <span>Save Changes</span>
                 </button>
               </div>
             </form>
@@ -1209,134 +1196,78 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODAL 2: CHANGE PATIENT INFO */}
-      {/* ========================================================================= */}
+      {/* MODAL: EDIT ACCOUNT / GMAIL */}
       {editingPatient && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl animate-in fade-in max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  Change Patient Information
-                </h3>
-              </div>
-              <button
-                onClick={() => setEditingPatient(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold">Edit Account ({editingPatient.username})</h3>
+              <button type="button" onClick={() => setEditingPatient(null)} className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <form onSubmit={handleSavePatientChanges} className="mt-4 space-y-3.5 text-xs">
+            <form onSubmit={handleSavePatientChanges} className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Full Name</label>
+                <label className="block font-semibold mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={editingPatient.full_name}
                   onChange={(e) => setEditingPatient({ ...editingPatient, full_name: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Phone Number</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingPatient.phone}
-                    onChange={(e) => setEditingPatient({ ...editingPatient, phone: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Blood Group</label>
-                  <select
-                    value={editingPatient.blood_group || 'O+'}
-                    onChange={(e) => setEditingPatient({ ...editingPatient, blood_group: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  >
-                    {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => (
-                      <option key={bg} value={bg}>{bg}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Email</label>
+                  <label className="block font-semibold mb-1">Email / Gmail Address</label>
                   <input
                     type="email"
-                    value={editingPatient.email}
+                    value={editingPatient.email || ''}
                     onChange={(e) => setEditingPatient({ ...editingPatient, email: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    placeholder="user@gmail.com"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">District / City</label>
+                  <label className="block font-semibold mb-1">Phone</label>
+                  <input
+                    type="text"
+                    value={editingPatient.phone || ''}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, phone: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">District</label>
                   <input
                     type="text"
                     value={editingPatient.district || 'Kathmandu'}
                     onChange={(e) => setEditingPatient({ ...editingPatient, district: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Age</label>
-                  <input
-                    type="number"
-                    value={editingPatient.age || 28}
-                    onChange={(e) => setEditingPatient({ ...editingPatient, age: Number(e.target.value) })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Emergency SOS Phone</label>
+                  <label className="block font-semibold mb-1">Emergency SOS Phone</label>
                   <input
                     type="text"
-                    value={editingPatient.emergency_contact || '+977-9841234567'}
+                    value={editingPatient.emergency_contact || ''}
                     onChange={(e) => setEditingPatient({ ...editingPatient, emergency_contact: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
               </div>
-
-              <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Allergies (comma-separated)</label>
-                <input
-                  type="text"
-                  value={editingPatient.allergies?.join(', ') || ''}
-                  onChange={(e) => setEditingPatient({
-                    ...editingPatient,
-                    allergies: e.target.value.split(',').map((s) => s.trim()).filter(Boolean)
-                  })}
-                  placeholder="e.g. Dust, Penicillin, Peanuts"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setEditingPatient(null)}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
-                >
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Updating to a new Gmail automatically sends a confirmation notice from {senderEmail}.
+              </p>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button type="button" onClick={() => setEditingPatient(null)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
-                >
+                <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer">
                   <Save className="w-3.5 h-3.5" />
-                  <span>Save Patient Changes</span>
+                  <span>Save Account</span>
                 </button>
               </div>
             </form>
@@ -1344,92 +1275,57 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODAL 3: CHANGE APPOINTMENT INFO */}
-      {/* ========================================================================= */}
+      {/* MODAL: EDIT APPOINTMENT */}
       {editingAppointment && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl animate-in fade-in max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  Reschedule / Edit Appointment
-                </h3>
-              </div>
-              <button
-                onClick={() => setEditingAppointment(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold">Edit Appointment ({editingAppointment.id})</h3>
+              <button type="button" onClick={() => setEditingAppointment(null)} className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <form onSubmit={handleSaveAppointmentChanges} className="mt-4 space-y-3.5 text-xs">
+            <form onSubmit={handleSaveAppointmentChanges} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Patient Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingAppointment.patient_name}
-                    onChange={(e) => setEditingAppointment({ ...editingAppointment, patient_name: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Doctor Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingAppointment.doctor_name}
-                    onChange={(e) => setEditingAppointment({ ...editingAppointment, doctor_name: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Date</label>
+                  <label className="block font-semibold mb-1">Date</label>
                   <input
                     type="date"
                     required
                     value={editingAppointment.date}
                     onChange={(e) => setEditingAppointment({ ...editingAppointment, date: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Time</label>
+                  <label className="block font-semibold mb-1">Time</label>
                   <input
                     type="text"
                     required
                     value={editingAppointment.time}
                     onChange={(e) => setEditingAppointment({ ...editingAppointment, time: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Consultation Type</label>
+                  <label className="block font-semibold mb-1">Type</label>
                   <select
                     value={editingAppointment.type}
                     onChange={(e) => setEditingAppointment({ ...editingAppointment, type: e.target.value as Appointment['type'] })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                   >
                     <option value="Video Consultation">Video Consultation</option>
                     <option value="In-Person Hospital Visit">In-Person Hospital Visit</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Status</label>
+                  <label className="block font-semibold mb-1">Status</label>
                   <select
                     value={editingAppointment.status}
                     onChange={(e) => setEditingAppointment({ ...editingAppointment, status: e.target.value as Appointment['status'] })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                   >
                     <option value="Confirmed">Confirmed</option>
                     <option value="Completed">Completed</option>
@@ -1437,31 +1333,12 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                   </select>
                 </div>
               </div>
-
-              <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Symptoms / Notes</label>
-                <textarea
-                  rows={2}
-                  value={editingAppointment.symptoms || ''}
-                  onChange={(e) => setEditingAppointment({ ...editingAppointment, symptoms: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setEditingAppointment(null)}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
-                >
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button type="button" onClick={() => setEditingAppointment(null)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Save Appointment Changes</span>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-bold cursor-pointer">
+                  Save Appointment
                 </button>
               </div>
             </form>
@@ -1469,54 +1346,42 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODAL 4: ADD NEW DOCTOR */}
-      {/* ========================================================================= */}
+      {/* MODAL: ADD NEW DOCTOR */}
       {showAddDoctorModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl animate-in fade-in max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Plus className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  Add New NMC Certified Doctor
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowAddDoctorModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold">Onboard NMC Licensed Practitioner</h3>
+              <button type="button" onClick={() => setShowAddDoctorModal(false)} className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <form onSubmit={handleCreateDoctorSubmit} className="mt-4 space-y-3.5 text-xs">
+            <form onSubmit={handleCreateDoctorSubmit} className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Doctor Name *</label>
+                <label className="block font-semibold mb-1">Doctor Full Name *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Dr. Roshan Thapa"
+                  placeholder="Dr. Roshan Thapa"
                   value={newDocName}
                   onChange={(e) => setNewDocName(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">NMC License Number *</label>
+                  <label className="block font-semibold mb-1">NMC License *</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. NMC-8890"
+                    placeholder="NMC-8890"
                     value={newDocNmc}
                     onChange={(e) => setNewDocNmc(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-mono font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Initial Security PIN *</label>
+                  <label className="block font-semibold mb-1">Initial Workspace PIN *</label>
                   <input
                     type="password"
                     required
@@ -1525,69 +1390,56 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                     placeholder="Min 4 chars"
                     value={newDocPin}
                     onChange={(e) => setNewDocPin(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-mono font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
               </div>
-
               <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Specialty *</label>
+                <label className="block font-semibold mb-1">Specialty *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Senior Consultant Neurologist"
                   value={newDocSpecialty}
                   onChange={(e) => setNewDocSpecialty(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
-
               <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Hospital *</label>
+                <label className="block font-semibold mb-1">Hospital *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Bir Hospital, Kathmandu"
                   value={newDocHospital}
                   onChange={(e) => setNewDocHospital(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Consultation Fee (NPR)</label>
+                  <label className="block font-semibold mb-1">Degrees</label>
+                  <input
+                    type="text"
+                    value={newDocDegrees}
+                    onChange={(e) => setNewDocDegrees(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Fee (NPR)</label>
                   <input
                     type="number"
                     value={newDocFee}
                     onChange={(e) => setNewDocFee(Number(e.target.value))}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">Schedule</label>
-                  <input
-                    type="text"
-                    value={newDocSchedule}
-                    onChange={(e) => setNewDocSchedule(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddDoctorModal(false)}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
-                >
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button type="button" onClick={() => setShowAddDoctorModal(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-xs cursor-pointer"
-                >
-                  Confirm &amp; Add Doctor
+                <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-bold cursor-pointer">
+                  Create Doctor
                 </button>
               </div>
             </form>
@@ -1595,33 +1447,16 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODAL 5: CONFIRM DOCTOR DELETION */}
-      {/* ========================================================================= */}
+      {/* MODAL: REMOVE DOCTOR CONFIRMATION */}
       {doctorPendingDelete && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                Remove Practitioner
-              </h3>
-              <button
-                type="button"
-                onClick={() => setDoctorPendingDelete(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              Are you sure you want to remove <b>{doctorPendingDelete.name}</b> ({doctorPendingDelete.nmc_number}) from the active clinical directory?
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4 text-xs">
+            <h3 className="text-sm font-bold">Remove Practitioner</h3>
+            <p className="text-slate-600 dark:text-slate-300">
+              Remove <strong>{doctorPendingDelete.name}</strong> ({doctorPendingDelete.nmc_number}) from the active clinical directory?
             </p>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setDoctorPendingDelete(null)}
-                className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
-              >
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button type="button" onClick={() => setDoctorPendingDelete(null)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer">
                 Cancel
               </button>
               <button
@@ -1632,79 +1467,42 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                   onDeleteDoctor(target.id);
                   showToast(`Removed ${target.name}`);
                 }}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold shadow-xs cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold cursor-pointer"
               >
-                Confirm Remove
+                Remove
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODAL 6: ADMIN RESET DOCTOR SECURITY PIN */}
-      {/* ========================================================================= */}
+      {/* MODAL: ADMIN RESET DOCTOR PIN */}
       {doctorPendingPinReset && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-3.5 text-xs">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-blue-600" />
-                <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                  Set New Practitioner PIN
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDoctorPendingPinReset(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-3 text-xs">
+            <h3 className="text-sm font-bold">Assign Practitioner PIN</h3>
             <p className="text-slate-600 dark:text-slate-300">
-              Assign a new 4–16 character workspace PIN for <b>{doctorPendingPinReset.name}</b> ({doctorPendingPinReset.nmc_number}).
+              Set a new 4–16 character workspace PIN for <strong>{doctorPendingPinReset.name}</strong> ({doctorPendingPinReset.nmc_number}).
             </p>
-
-            <form onSubmit={handleConfirmAdminDoctorPinReset} className="space-y-3">
-              <div>
-                <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                  New Practitioner PIN *
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={4}
-                  maxLength={16}
-                  autoFocus
-                  value={adminResetPinValue}
-                  onChange={(e) => setAdminResetPinValue(e.target.value)}
-                  placeholder="Min 4 characters"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-center font-mono font-bold text-slate-900 dark:text-white"
-                />
-              </div>
-
-              {adminResetPinError && (
-                <p className="text-xs font-bold text-red-600 dark:text-red-400">
-                  {adminResetPinError}
-                </p>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setDoctorPendingPinReset(null)}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer"
-                >
+            <form onSubmit={handleConfirmPinReset} className="space-y-3">
+              <input
+                type="password"
+                required
+                minLength={4}
+                maxLength={16}
+                autoFocus
+                value={adminResetPinValue}
+                onChange={(e) => setAdminResetPinValue(e.target.value)}
+                placeholder="New workspace PIN"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono text-center"
+              />
+              {adminResetPinError && <p className="text-red-600 dark:text-red-400 font-semibold">{adminResetPinError}</p>}
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button type="button" onClick={() => setDoctorPendingPinReset(null)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isResettingDocPin}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs cursor-pointer disabled:opacity-50"
-                >
-                  {isResettingDocPin ? 'Updating...' : 'Save New PIN'}
+                <button type="submit" disabled={isResettingDocPin} className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-bold cursor-pointer disabled:opacity-50">
+                  {isResettingDocPin ? 'Saving...' : 'Save PIN'}
                 </button>
               </div>
             </form>
@@ -1713,8 +1511,8 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
       )}
 
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 p-3.5 rounded-2xl bg-slate-900 text-white border border-slate-800 text-xs font-bold shadow-2xl flex items-center gap-2 animate-in fade-in">
-          <span>✨</span>
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg bg-slate-900 dark:bg-slate-800 text-white border border-slate-700 text-xs font-semibold shadow-xl flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}

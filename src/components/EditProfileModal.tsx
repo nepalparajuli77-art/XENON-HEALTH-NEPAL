@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { User, Language } from '../types';
 import { triggerHaptic } from '../utils/haptics';
-import { api } from '../services/api';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -115,11 +114,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     };
 
     try {
-      // 1. Call parent state updater
       await onSave(updatedUser);
-
-      // 2. Persist to authoritative server-side ACID JSON database
-      await api.updateUser(updatedUser.id, updatedUser);
 
       setSuccess(true);
       triggerHaptic('success');

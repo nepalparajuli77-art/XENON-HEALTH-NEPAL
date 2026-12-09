@@ -126,7 +126,7 @@ export function getTabDocumentTitle(tab: string, language: Language = 'en'): str
     case 'locationMedevac':
       return isNp ? 'लाइभ जीपीएस अस्पताल र उद्धार नक्सा | XENON HEALTH' : 'Live GPS Hospital & Medevac Map | XENON HEALTH';
     case 'developer':
-      return isNp ? 'प्रणाली प्रशासक कन्सोल | XENON HEALTH' : 'Developer Console & Operations | XENON HEALTH';
+      return 'System Operations Console | XENON HEALTH';
     default:
       return 'XENON HEALTH – AI Telemedicine & Doctors Nepal';
   }
@@ -174,6 +174,8 @@ export function getTabMetaDescription(tab: string, language: Language = 'en'): s
       return isNp
         ? 'रगत परीक्षण, एक्स-रे, एमआरआई तथा प्रयोगशाला रिपोर्टहरू सुरक्षित रूपमा भण्डारण र विश्लेषण गर्नुहोस्।'
         : 'Store, organize, and review blood panels, X-ray, MRI, and diagnostic lab reports securely with your Xenon Health profile.';
+    case 'developer':
+      return 'Restricted system operations, security audit logs, and registry administration console for XENON HEALTH.';
     case 'xenon':
     default:
       return isNp
@@ -228,7 +230,7 @@ export function syncUrlWithState(
   if (options?.authMode) {
     urlParams.set('auth', options.authMode);
   }
-  if (options?.lang && options.lang !== 'en') {
+  if (options?.lang && options.lang !== 'en' && tab !== 'developer') {
     urlParams.set('lang', options.lang);
   }
 
@@ -248,17 +250,33 @@ export function syncUrlWithState(
     }
   }
 
-  const activeLang: Language = options?.lang || 'en';
+  const activeLang: Language = tab === 'developer' ? 'en' : options?.lang || 'en';
   document.documentElement.lang = activeLang === 'np' ? 'ne' : 'en';
 
   const docTitle = getTabDocumentTitle(tab, activeLang);
   const docDesc = getTabMetaDescription(tab, activeLang);
-  const canonicalUrl = `${window.location.origin}${basePath}`;
+  const canonicalPath =
+    options?.doctorId && (tab === 'doctors' || tab === 'book')
+      ? `/doctors?doctor=${encodeURIComponent(options.doctorId)}`
+      : options?.hospitalId && tab === 'hospitals'
+      ? `/hospitals?hospital=${encodeURIComponent(options.hospitalId)}`
+      : basePath;
+  const canonicalUrl = `${window.location.origin}${canonicalPath}`;
+  const isNoIndex = tab === 'developer' || Boolean(options?.authMode);
+  const robotsValue = isNoIndex
+    ? 'noindex, nofollow, noarchive'
+    : 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1';
 
   document.title = docTitle;
 
   const metaDesc = document.querySelector('meta[name="description"]');
   if (metaDesc) metaDesc.setAttribute('content', docDesc);
+
+  const metaRobots = document.querySelector('meta[name="robots"]');
+  if (metaRobots) metaRobots.setAttribute('content', robotsValue);
+
+  const metaGooglebot = document.querySelector('meta[name="googlebot"]');
+  if (metaGooglebot) metaGooglebot.setAttribute('content', isNoIndex ? 'noindex, nofollow' : 'index, follow');
 
   const ogTitle = document.querySelector('meta[property="og:title"]');
   if (ogTitle) ogTitle.setAttribute('content', docTitle);
@@ -276,7 +294,10 @@ export function syncUrlWithState(
   if (twitterDesc) twitterDesc.setAttribute('content', docDesc);
 
   upsertHeadLink('canonical', canonicalUrl);
-  upsertHeadLink('alternate', `${canonicalUrl}?lang=en`, 'en');
-  upsertHeadLink('alternate', `${canonicalUrl}?lang=np`, 'ne');
+  const altJoin = canonicalUrl.includes('?') ? '&' : '?';
+  upsertHeadLink('alternate', `${canonicalUrl}${altJoin}lang=en`, 'en');
+  if (tab !== 'developer') {
+    upsertHeadLink('alternate', `${canonicalUrl}${altJoin}lang=np`, 'ne');
+  }
   upsertHeadLink('alternate', canonicalUrl, 'x-default');
 }

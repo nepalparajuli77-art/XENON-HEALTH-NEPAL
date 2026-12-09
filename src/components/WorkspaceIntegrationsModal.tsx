@@ -105,21 +105,12 @@ export const WorkspaceIntegrationsModal: React.FC<WorkspaceIntegrationsModalProp
     setRecoveryError(null);
 
     try {
-      let token = getCachedAccessToken();
-      if (!token) {
-        const gRes = await googleSignIn();
-        token = gRes?.accessToken || null;
-      }
-      if (!token) {
-        setRecoveryError('Google Workspace authorization is required to send an OTP code.');
-        return;
-      }
-
+      const token = getCachedAccessToken();
       const res = await api.requestPasswordReset(recoveryEmail.trim(), token);
       if (res.success) {
         setOtpSent(true);
       } else {
-        setRecoveryError(res.error || 'Failed to send recovery email via Gmail API.');
+        setRecoveryError(res.error || 'Failed to send recovery email.');
       }
     } catch (err: any) {
       setRecoveryError(err?.message || 'Gmail dispatch failed');

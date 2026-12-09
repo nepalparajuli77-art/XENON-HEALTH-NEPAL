@@ -29,7 +29,7 @@ import { validateDoctorNmcRealTime } from '../services/nmcLiveVerificationServic
 import { triggerHaptic } from '../utils/haptics';
 import { api } from '../services/api';
 import { workspaceService } from '../services/workspace';
-import { googleSignIn, getCachedAccessToken } from '../lib/firebase';
+import { googleBasicSignIn, getCachedAccessToken } from '../lib/firebase';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -157,17 +157,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     triggerHaptic('medium');
 
     try {
-      let token = getCachedAccessToken();
-      if (!token) {
-        const gRes = await googleSignIn();
-        token = gRes?.accessToken || null;
-      }
-
-      if (!token) {
-        setRecoveryErrorMsg('Google Workspace authorization is required to deliver an OTP email.');
-        return;
-      }
-
+      const token = getCachedAccessToken();
       const res = await api.requestPasswordReset(rawTarget, token);
       if (res.success) {
         triggerHaptic('success');
@@ -175,7 +165,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setRecoverySuccessMsg(
           language === 'np'
             ? `६-अङ्कको सुरक्षा कोड ${res.sentTo || rawTarget} मा पठाइयो!`
-            : res.message || `6-digit security code sent to ${res.sentTo || rawTarget} via Gmail!`
+            : res.message || `6-digit security code sent to ${res.sentTo || rawTarget}!`
         );
       } else {
         setRecoveryErrorMsg(res.error || 'Unable to send recovery OTP.');
@@ -184,6 +174,56 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setRecoveryErrorMsg(err?.message || 'Unable to contact password recovery service.');
     } finally {
       setIsSendingRecoveryOtp(false);
+    }
+  };
+
+  // Open Continue with Google Sign-In (available to anyone with a Google account)
+  const handleGoogleContinue = async () => {
+    setError('');
+    setSuccessMsg('');
+    setLoading(true);
+    triggerHaptic('medium');
+
+    try {
+      const gResult = await googleBasicSignIn();
+      if (!gResult || !gResult.idToken) {
+        setError('Google sign-in was cancelled or blocked by popup settings.');
+        return;
+      }
+
+      const authRes = await api.loginWithGoogle(gResult.idToken);
+      if (!authRes.success || !authRes.user) {
+        setError(authRes.error || 'Unable to verify Google account.');
+        return;
+      }
+
+      triggerHaptic('success');
+      addActivityLog({
+        actorType: 'patient',
+        actorName: authRes.user.full_name,
+        action: authRes.isNewGoogleUser ? 'Google Account Registered' : 'Google Account Signed In',
+        category: 'security',
+        targetEmail: authRes.user.email,
+        details: `Verified via Google Firebase Auth (${authRes.user.email}).`,
+        status: 'completed'
+      });
+
+      if (authRes.isNewGoogleUser) {
+        onPatientRegistered(authRes.user);
+      } else {
+        onLoginSuccess(authRes.user);
+      }
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (code === 'auth/popup-closed-by-user') {
+        setError('Google sign-in window was closed before completing.');
+      } else if (code === 'auth/popup-blocked') {
+        setError('Please allow browser popups for this site to sign in with Google.');
+      } else {
+        setError(err?.message || 'Google sign-in failed. Please retry.');
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -264,7 +304,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setLoading(false);
         triggerHaptic('success');
 
-        if (res.user.email && res.user.email.includes('@')) {
+        if (res.user.role !== 'developer' && res.user.email && res.user.email.includes('@')) {
           workspaceService.sendSecurityAlertEmail(res.user.email, res.user.full_name, 'login').catch(() => {});
         }
 
@@ -531,14 +571,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           actorName: res.user.full_name,
           action: 'Patient Registered & Account Created',
           category: 'status',
+          targetEmail: res.user.email,
           details: `New patient dossier opened in server database (${res.user.district}, ${res.user.blood_group}).`,
           status: 'completed'
         });
-
-        // Dispatch Google-style security alert email for new account registration
-        if (res.user.email && res.user.email.includes('@')) {
-          workspaceService.sendSecurityAlertEmail(res.user.email, res.user.full_name, 'register');
-        }
 
         triggerHaptic('success');
         setLoading(false);
@@ -753,6 +789,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {activeTab === 'login' && !claimMode && (
+          <div className="space-y-3.5 text-xs">
+            {/* Open Continue with Google CTA */}
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleGoogleContinue}
+                className="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-bold text-xs shadow-xs flex items-center justify-center gap-2.5 cursor-pointer transition-all min-h-[42px] disabled:opacity-60"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+                  <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+                  <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+                </svg>
+                <span>{language === 'np' ? 'Google मार्फत जारी राख्नुहोस्' : 'Continue with Google'}</span>
+              </button>
+              <p className="text-[10px] text-center text-slate-500 dark:text-slate-400">
+                Open to any Gmail / Google account · Confirmation sent from <span className="font-mono">aaravpr2011.alt@gmail.com</span>
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+              <span>{language === 'np' ? 'वा खाता विवरण' : 'Or sign in with credentials'}</span>
+              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+            </div>
+
           <form onSubmit={handleLoginSubmit} className="space-y-3.5 text-xs">
 
             <div>
@@ -1046,6 +1110,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <span>This is a secure medical terminal. All login events are audited and encrypted.</span>
             </div>
           </form>
+          </div>
         )}
 
         {/* ========================================================================= */}
@@ -1306,7 +1371,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* TAB 3: OLD REGISTRATION FOR PATIENTS (Complete & Comprehensive) */}
         {/* ========================================================================= */}
         {activeTab === 'register-patient' && (
-          <form onSubmit={handlePatientRegisterSubmit} className="space-y-3 text-xs animate-in fade-in">
+          <div className="space-y-3 text-xs animate-in fade-in">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleGoogleContinue}
+              className="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-bold text-xs shadow-xs flex items-center justify-center gap-2.5 cursor-pointer transition-all min-h-[42px] disabled:opacity-60"
+            >
+              <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+              </svg>
+              <span>{language === 'np' ? 'Google मार्फत छिटो दर्ता' : 'Continue with Google (Instant Account)'}</span>
+            </button>
+
+          <form onSubmit={handlePatientRegisterSubmit} className="space-y-3 text-xs">
             <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200">
               <p className="font-bold text-xs">New Patient Registration</p>
               <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
@@ -1507,6 +1588,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               )}
             </button>
           </form>
+          </div>
         )}
 
         {/* Official NMC Certificate Modal */}

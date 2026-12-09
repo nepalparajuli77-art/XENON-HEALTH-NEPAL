@@ -11,6 +11,7 @@ import { DashboardView } from './components/DashboardView';
 import { DoctorDashboardView } from './components/DoctorDashboardView';
 import { DoctorPortalView } from './components/DoctorPortalView';
 import { DeveloperConsoleView } from './components/DeveloperConsoleView';
+import { AdminPasswordGate } from './components/AdminPasswordGate';
 import { DoctorsView } from './components/DoctorsView';
 import { HospitalsView } from './components/HospitalsView';
 import { PatientRecordsView } from './components/PatientRecordsView';
@@ -76,13 +77,24 @@ export default function App() {
     try {
       const saved = localStorage.getItem('telemed_current_user');
       if (saved) {
-        return JSON.parse(saved) as User;
+        const parsed = JSON.parse(saved) as User;
+        // Security invariant: never auto-restore administrator sessions from client cache
+        if (parsed?.role === 'developer') {
+          try {
+            localStorage.removeItem('telemed_current_user');
+          } catch {}
+          return null;
+        }
+        return parsed;
       }
     } catch (e) {
       console.warn('Failed to parse cached current user', e);
     }
     return null;
   });
+
+  // Strict per-entry administrator unlock state (memory-only, always resets to false on load/exit)
+  const [adminConsoleUnlocked, setAdminConsoleUnlocked] = useState<boolean>(false);
 
   const [currentTab, setCurrentTab] = useState<string>(() => {
     if (initialUrl.tab) {
@@ -93,7 +105,9 @@ export default function App() {
     }
     return 'xenon';
   });
-  const [language, setLanguage] = useState<Language>(() => initialUrl.lang || 'en');
+  const [language, setLanguage] = useState<Language>(() =>
+    initialUrl.tab === 'developer' ? 'en' : initialUrl.lang || 'en'
+  );
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('xenon_theme');
@@ -533,13 +547,12 @@ export default function App() {
     return null;
   }, [currentUser, doctors]);
 
-  // Enforce role-based landing on role change or invalid active route
+  // Enforce role-based landing and keep unlocked admin strictly scoped to system console
   useEffect(() => {
-    if (currentUser?.role === 'developer') {
-      const adminAllowed = ['developer', 'xenon', 'emergency', 'locationMedevac', 'doctors', 'hospitals', 'offlineGuide'];
-      if (!adminAllowed.includes(currentTab)) {
+    if (currentUser?.role === 'developer' && adminConsoleUnlocked) {
+      if (currentTab !== 'developer') {
         setCurrentTab('developer');
-        syncUrlWithState('developer', { lang: language });
+        syncUrlWithState('developer', { lang: 'en' });
       }
     } else if (currentUser?.role === 'doctor') {
       const docAllowed = ['doctors', 'doctor-dashboard', 'doctor-settings', 'xenon', 'emergency'];
@@ -548,7 +561,7 @@ export default function App() {
         syncUrlWithState('doctors', { lang: language });
       }
     }
-  }, [currentUser, currentTab, language]);
+  }, [currentUser, currentTab, language, adminConsoleUnlocked]);
 
   // Dynamic URL: Deep link resolution on initial mount
   useEffect(() => {
@@ -582,13 +595,29 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       const parsed = parseCurrentUrl();
+      const nextTab = parsed.tab || 'xenon';
+
+      // Navigating away from or back into /developer always locks the admin gate
+      if (nextTab !== 'developer' || currentTab !== 'developer') {
+        setAdminConsoleUnlocked(false);
+        if (currentUser?.role === 'developer') {
+          setCurrentUser(null);
+          api.logout().catch(() => {});
+          try {
+            localStorage.removeItem('telemed_current_user');
+          } catch {}
+        }
+      }
+
       if (parsed.tab && parsed.tab !== currentTab) {
         setCurrentTab(parsed.tab);
       }
-      if (parsed.lang && parsed.lang !== language) {
+      if (nextTab === 'developer') {
+        setLanguage('en');
+      } else if (parsed.lang && parsed.lang !== language) {
         setLanguage(parsed.lang);
       }
-      if (parsed.authMode) {
+      if (parsed.authMode && nextTab !== 'developer') {
         setAuthModalMode(parsed.authMode);
         setAuthModalOpen(true);
       } else {
@@ -606,8 +635,30 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [currentTab, language, doctors, currentUser]);
 
-  // Protected Navigation Interceptor: Automatically triggers AuthModal when accessing private account tabs
+  // Protected Navigation Interceptor
   const handleSelectTab = (tab: string) => {
+    // Entering /developer always routes to the dedicated password gate
+    if (tab === 'developer') {
+      setAuthModalOpen(false);
+      if (currentTab !== 'developer') {
+        setAdminConsoleUnlocked(false);
+        if (currentUser?.role === 'developer') {
+          setCurrentUser(null);
+          api.logout().catch(() => {});
+        }
+      }
+      setCurrentTab('developer');
+      syncUrlWithState('developer', { lang: 'en' });
+      return;
+    }
+
+    if (currentUser?.role === 'developer') {
+      showToast('System Administrator session is scoped to System Operations.');
+      setCurrentTab('developer');
+      syncUrlWithState('developer', { lang: 'en' });
+      return;
+    }
+
     if (!currentUser) {
       const guestAllowed = ['xenon', 'emergency', 'hospitals', 'offlineGuide', 'locationMedevac', 'book', 'doctors'];
       if (!guestAllowed.includes(tab)) {
@@ -615,19 +666,6 @@ export default function App() {
         setAuthModalOpen(true);
         syncUrlWithState(tab, { authMode: 'login', lang: language });
         showToast('Please sign in or register to access personal account features.');
-        return;
-      }
-      setCurrentTab(tab);
-      syncUrlWithState(tab, { lang: language });
-      return;
-    }
-
-    if (currentUser.role === 'developer') {
-      const adminAllowed = ['developer', 'xenon', 'emergency', 'locationMedevac', 'doctors', 'hospitals', 'offlineGuide'];
-      if (!adminAllowed.includes(tab)) {
-        showToast('Admin accounts are dedicated strictly to system operations & monitoring.');
-        setCurrentTab('developer');
-        syncUrlWithState('developer', { lang: language });
         return;
       }
       setCurrentTab(tab);
@@ -649,8 +687,8 @@ export default function App() {
     }
 
     // Patient Role
-    if (tab === 'developer' || tab === 'doctor-settings') {
-      showToast('Access restricted to verified administrators and medical practitioners.');
+    if (tab === 'doctor-settings') {
+      showToast('Access restricted to verified medical practitioners.');
       setCurrentTab('dashboard');
       syncUrlWithState('dashboard', { lang: language });
       return;
@@ -686,11 +724,17 @@ export default function App() {
     markSiteOperated();
     setCurrentUser(user);
     setAuthModalOpen(false);
-    const targetTab = user.role === 'developer' ? 'developer' : user.role === 'doctor' ? 'doctors' : 'dashboard';
+    const isAdmin = user.role === 'developer';
+    setAdminConsoleUnlocked(isAdmin);
+    const targetTab = isAdmin ? 'developer' : user.role === 'doctor' ? 'doctors' : 'dashboard';
     setCurrentTab(targetTab);
-    syncUrlWithState(targetTab, { lang: language });
+    syncUrlWithState(targetTab, { lang: isAdmin ? 'en' : language });
     try {
-      localStorage.setItem('telemed_current_user', JSON.stringify(user));
+      if (isAdmin) {
+        localStorage.removeItem('telemed_current_user');
+      } else {
+        localStorage.setItem('telemed_current_user', JSON.stringify(user));
+      }
     } catch (e) {
       console.warn(e);
     }
@@ -782,11 +826,14 @@ export default function App() {
   };
 
   const handleUpdateUser = async (updatedUser: User) => {
-    const isCurrent = !currentUser || currentUser.id === updatedUser.id || currentUser.username === updatedUser.username;
+    const isCurrent =
+      !currentUser || currentUser.id === updatedUser.id || currentUser.username === updatedUser.username;
     if (isCurrent) {
       setCurrentUser(updatedUser);
       try {
-        localStorage.setItem('telemed_current_user', JSON.stringify(updatedUser));
+        if (updatedUser.role !== 'developer') {
+          localStorage.setItem('telemed_current_user', JSON.stringify(updatedUser));
+        }
       } catch (e) {
         console.warn(e);
       }
@@ -807,13 +854,43 @@ export default function App() {
       if (isCurrent) {
         setCurrentUser(res.user);
       }
-      showToast(`Health profile updated for ${res.user.full_name}!`);
+      if (res.emailNotification?.dispatched) {
+        showToast(`Health profile updated! Email confirmation sent from ${res.emailNotification.sender}.`);
+      } else {
+        showToast(`Health profile updated for ${res.user.full_name}!`);
+      }
     } else {
       showToast(`Health profile updated for ${updatedUser.full_name}!`);
     }
   };
 
+  const handleLockAdminConsole = () => {
+    setAdminConsoleUnlocked(false);
+    if (currentUser?.role === 'developer') {
+      setCurrentUser(null);
+      api.logout().catch(() => {});
+      try {
+        localStorage.removeItem('telemed_current_user');
+      } catch {}
+    }
+    showToast('System console locked. Password required on re-entry.');
+  };
+
+  const handleExitAdminToPublic = () => {
+    setAdminConsoleUnlocked(false);
+    if (currentUser?.role === 'developer') {
+      setCurrentUser(null);
+      api.logout().catch(() => {});
+      try {
+        localStorage.removeItem('telemed_current_user');
+      } catch {}
+    }
+    setCurrentTab('xenon');
+    syncUrlWithState('xenon', { lang: language });
+  };
+
   const handleLogout = () => {
+    setAdminConsoleUnlocked(false);
     setCurrentUser(null);
     try {
       localStorage.removeItem('telemed_current_user');
@@ -936,6 +1013,77 @@ export default function App() {
     window.addEventListener('gmp-quota-exceeded', handleQuota);
     return () => window.removeEventListener('gmp-quota-exceeded', handleQuota);
   }, []);
+
+  // Standalone full-English System Operations shell for /developer (completely separate from patient UI)
+  if (currentTab === 'developer') {
+    return (
+      <div className={isDark ? 'dark' : ''}>
+        {adminConsoleUnlocked && currentUser?.role === 'developer' ? (
+          <DeveloperConsoleView
+            doctors={doctors}
+            users={users}
+            appointments={appointments}
+            prescriptions={prescriptions}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((prev) => !prev)}
+            onAddDoctor={handleAddDoctor}
+            onUpdateDoctor={handleUpdateDoctor}
+            onDeleteDoctor={handleDeleteDoctor}
+            onUpdatePatient={handleUpdateUser}
+            onUpdateAppointment={(updatedApt) => {
+              setAppointments((prev) => {
+                const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
+                try {
+                  localStorage.setItem('telemed_appointments', JSON.stringify(updated));
+                } catch (e) {
+                  console.warn(e);
+                }
+                return updated;
+              });
+
+              if (api.getAuthToken()) {
+                api.createAppointment(updatedApt).catch((err) => {
+                  console.warn('Failed to sync updated appointment with backend:', err);
+                });
+              }
+
+              showToast(`Appointment #${updatedApt.id.toUpperCase()} updated successfully!`);
+            }}
+            onLockConsole={handleLockAdminConsole}
+            onLogout={handleLogout}
+          />
+        ) : (
+          <AdminPasswordGate
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((prev) => !prev)}
+            onUnlocked={(adminUser) => {
+              markSiteOperated();
+              setCurrentUser(adminUser);
+              setAdminConsoleUnlocked(true);
+              syncUrlWithState('developer', { replace: true, lang: 'en' });
+              showToast('Administrator system console unlocked.');
+            }}
+            onExitToPublic={handleExitAdminToPublic}
+          />
+        )}
+
+        <AnimatePresence>
+          {toastMessage && (
+            <motion.div
+              initial={{ opacity: 0, y: 40, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.95 }}
+              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+              className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold shadow-2xl border border-slate-700 dark:border-slate-200 flex items-center gap-2.5"
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+              <span>{toastMessage}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  }
 
   return (
     <div className={`min-h-screen w-full flex justify-center transition-colors duration-200 ${isDark ? 'dark bg-[#03060E]' : 'bg-[#E2E8F0]'}`}>
@@ -1070,66 +1218,6 @@ export default function App() {
                 initialDoctorId={initialUrl.doctorId}
                 initialSearchQuery={initialUrl.searchQuery}
               />
-            )
-          )}
-
-          {currentTab === 'developer' && (
-            currentUser?.role === 'developer' ? (
-              <DeveloperConsoleView
-                doctors={doctors}
-                users={users}
-                appointments={appointments}
-                prescriptions={prescriptions}
-                language={language}
-                onAddDoctor={handleAddDoctor}
-                onUpdateDoctor={handleUpdateDoctor}
-                onDeleteDoctor={handleDeleteDoctor}
-                onUpdatePatient={handleUpdateUser}
-                 onUpdateAppointment={(updatedApt) => {
-                   setAppointments((prev) => {
-                     const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
-                     try {
-                       localStorage.setItem('telemed_appointments', JSON.stringify(updated));
-                     } catch (e) {
-                       console.warn(e);
-                     }
-                     return updated;
-                   });
-
-                   if (api.getAuthToken()) {
-                     api.createAppointment(updatedApt).catch((err) => {
-                       console.warn('Failed to sync updated appointment with backend:', err);
-                     });
-                   }
-
-                   showToast(`Appointment #${updatedApt.id.toUpperCase()} updated successfully!`);
-                 }}
-                onSwitchUserSession={(user) => {
-                  setCurrentUser(user);
-                  showToast(`Switched session to ${user.full_name} (${user.role})`);
-                }}
-                onNavigate={handleSelectTab}
-              />
-            ) : (
-              <div className="py-16 px-4 text-center max-w-lg mx-auto space-y-4">
-                <div className="w-16 h-16 mx-auto rounded-3xl bg-red-100 dark:bg-red-950/60 border border-red-200 dark:border-red-900/60 text-red-600 flex items-center justify-center shadow-lg">
-                  <ShieldCheck className="w-8 h-8" />
-                </div>
-                <h2 className="text-xl font-black text-slate-900 dark:text-white">
-                  {language === 'np' ? 'प्रशासक पहुँच प्रतिबन्धित' : 'Administrator Access Restricted'}
-                </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {language === 'np'
-                    ? 'विकासकर्ता तथा डाटाबेस कन्सोल आधिकारिक प्रशासकहरूका लागि मात्र उपलब्ध छ।'
-                    : 'Operational database records, system logs, and telemetry are strictly restricted to authorized administrators.'}
-                </p>
-                <button
-                  onClick={() => handleOpenAuth('login')}
-                  className="px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs cursor-pointer shadow-md hover:bg-slate-800 transition-colors"
-                >
-                  {language === 'np' ? 'प्रशासक खातामा लगइन गर्नुहोस्' : 'Sign In as Administrator'}
-                </button>
-              </div>
             )
           )}
 
