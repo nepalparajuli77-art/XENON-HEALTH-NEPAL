@@ -26,13 +26,15 @@ import {
   Send,
   AlertTriangle
 } from 'lucide-react';
-import { Doctor, Appointment, Prescription, LabReport, Language, User } from '../types';
-import { t } from '../data/mockData';
+import { Doctor, Hospital, Appointment, Prescription, LabReport, Language, User } from '../types';
+import { t, INITIAL_HOSPITALS } from '../data/mockData';
+import { NEPAL_77_DISTRICTS, NEPAL_PROVINCES, getDistrictHospitalByDistrictName } from '../data/nepal77Hospitals';
 import { addActivityLog } from '../data/activityService';
 import { api } from '../services/api';
 
 interface DoctorPortalViewProps {
   doctors: Doctor[];
+  hospitals?: Hospital[];
   appointments: Appointment[];
   prescriptions: Prescription[];
   labReports: LabReport[];
@@ -43,12 +45,14 @@ interface DoctorPortalViewProps {
   onNavigateToXenon: () => void;
   onBookAppointmentForDoctor?: (doctor: Doctor) => void;
   onNavigateToPatientPortal?: () => void;
+  onOpenHospital?: (hospitalId: string) => void;
   onUpdateDoctor?: (doctor: Doctor) => void;
   onDoctorLoginSuccess?: (doctor: Doctor, user: User) => void;
 }
 
 export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
   doctors,
+  hospitals = INITIAL_HOSPITALS,
   appointments,
   prescriptions,
   labReports,
@@ -59,6 +63,7 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
   onNavigateToXenon,
   onBookAppointmentForDoctor,
   onNavigateToPatientPortal,
+  onOpenHospital,
   onUpdateDoctor,
   onDoctorLoginSuccess
 }) => {
@@ -90,6 +95,7 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
   const [claimPinConfirm, setClaimPinConfirm] = useState('');
   const [activeDoctorTab, setActiveDoctorTab] = useState<'booked-patients' | 'lab' | 'xenon' | 'telecom'>('booked-patients');
   const [doctorSearch, setDoctorSearch] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState('all');
   const [doctorToAuth, setDoctorToAuth] = useState<Doctor | null>(null);
   const [showResetModal, setShowResetModal] = useState(false);
 
@@ -208,13 +214,42 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
     }
   };
 
-  const filteredDoctors = doctors.filter(
-    (d) =>
+  const hospitalDistrictMap = new Map<string, string>();
+  for (const h of hospitals) {
+    if (h.id) hospitalDistrictMap.set(h.id, h.district);
+    if (h.name) hospitalDistrictMap.set(h.name.toLowerCase(), h.district);
+  }
+
+  const selectedDistrictHospital =
+    selectedDistrict === 'all'
+      ? null
+      : hospitals.find(
+          (h) => h.district.toLowerCase() === selectedDistrict.toLowerCase() && h.id.startsWith('hosp_dist_')
+        ) ||
+        getDistrictHospitalByDistrictName(selectedDistrict) ||
+        hospitals.find((h) => h.district.toLowerCase() === selectedDistrict.toLowerCase()) ||
+        null;
+
+  const filteredDoctors = doctors.filter((d) => {
+    const matchesSearch =
+      !doctorSearch.trim() ||
       d.name.toLowerCase().includes(doctorSearch.toLowerCase()) ||
       d.specialty.toLowerCase().includes(doctorSearch.toLowerCase()) ||
       d.hospital.toLowerCase().includes(doctorSearch.toLowerCase()) ||
-      d.nmc_number.toLowerCase().includes(doctorSearch.toLowerCase())
-  );
+      d.nmc_number.toLowerCase().includes(doctorSearch.toLowerCase());
+    if (!matchesSearch) return false;
+    if (selectedDistrict !== 'all') {
+      const mapped =
+        (d.hospital_id && hospitalDistrictMap.get(d.hospital_id)) ||
+        hospitalDistrictMap.get((d.hospital || '').toLowerCase()) ||
+        '';
+      return (
+        mapped.toLowerCase() === selectedDistrict.toLowerCase() ||
+        (d.hospital || '').toLowerCase().includes(selectedDistrict.toLowerCase())
+      );
+    }
+    return true;
+  });
 
   // =========================================================================
   // STEP 1: Not authenticated yet
@@ -292,17 +327,39 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
           </div>
         </div>
 
-        {/* Doctor Search & Mode Filter */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={doctorSearch}
-              onChange={(e) => setDoctorSearch(e.target.value)}
-              placeholder="Search practitioner by name, specialty, NMC number or hospital..."
-              className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs"
-            />
+        {/* Doctor Search, 77-District Filter & Mode Switch */}
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row gap-2.5 flex-1">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={doctorSearch}
+                onChange={(e) => setDoctorSearch(e.target.value)}
+                placeholder="Search practitioner by name, specialty, NMC number or hospital..."
+                className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs"
+              />
+            </div>
+
+            <select
+              aria-label="Filter by Nepal 77 districts and District Hospitals"
+              value={selectedDistrict}
+              onChange={(e) => setSelectedDistrict(e.target.value)}
+              className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs cursor-pointer"
+            >
+              <option value="all">
+                {language === 'np' ? 'सबै ७७ जिल्ला अस्पताल' : 'All 77 Districts & Hospitals'}
+              </option>
+              {NEPAL_PROVINCES.map((prov) => (
+                <optgroup key={prov} label={prov}>
+                  {NEPAL_77_DISTRICTS.filter((d) => d.province === prov).map((d) => (
+                    <option key={d.id} value={d.name}>
+                      {d.name} · {d.hospitalName}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
           </div>
 
           <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 self-start sm:self-auto shrink-0">
@@ -331,8 +388,69 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
           </div>
         </div>
 
+        {selectedDistrictHospital && (
+          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900 dark:text-white truncate">
+                {selectedDistrictHospital.name}
+              </div>
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                {selectedDistrictHospital.address} · Tel: {selectedDistrictHospital.phone} · {selectedDistrictHospital.beds} beds
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenHospital && (
+                <button
+                  type="button"
+                  onClick={() => onOpenHospital(selectedDistrictHospital.id)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold cursor-pointer"
+                >
+                  Open District Hospital →
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedDistrict('all')}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer"
+              >
+                All Districts
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Doctor Profiles Grid (Maintains exact targeted CSS selector hierarchy) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {filteredDoctors.length === 0 && (
+            <div className="col-span-full p-8 text-center rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 space-y-3">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                {selectedDistrictHospital
+                  ? `No practitioners directly filtered under ${selectedDistrict}. Emergency & OPD services are active at ${selectedDistrictHospital.name}.`
+                  : 'No practitioners match your current search or district filter.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {selectedDistrictHospital && onOpenHospital && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenHospital(selectedDistrictHospital.id)}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer"
+                  >
+                    Open {selectedDistrictHospital.name}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDoctorSearch('');
+                    setSelectedDistrict('all');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                >
+                  Show All Practitioners
+                </button>
+              </div>
+            </div>
+          )}
           {filteredDoctors.map((doc) => (
             <div
               key={doc.id}

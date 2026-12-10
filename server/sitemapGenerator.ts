@@ -260,7 +260,7 @@ export function buildSitemapEntries(params: {
     );
   }
 
-  const hospitals = mergeRegistryHospitals(params.dbHospitals || []).slice(0, 40);
+  const hospitals = mergeRegistryHospitals(params.dbHospitals || []).slice(0, 200);
   for (const hosp of hospitals) {
     if (!hosp?.id) continue;
     const path = `/hospitals?hospital=${encodeURIComponent(String(hosp.id))}`;

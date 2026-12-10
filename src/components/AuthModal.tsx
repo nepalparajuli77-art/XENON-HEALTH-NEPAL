@@ -30,6 +30,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { api } from '../services/api';
 import { workspaceService } from '../services/workspace';
 import { googleBasicSignIn, getCachedAccessToken } from '../lib/firebase';
+import { NEPAL_77_DISTRICTS, NEPAL_PROVINCES, getDistrictHospitalByDistrictName } from '../data/nepal77Hospitals';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -54,6 +55,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onLoginSuccess,
   onDoctorLoginSuccess,
   onPatientRegistered,
+  hospitals = [],
   doctors = [],
   language,
   existingUsers = [],
@@ -75,20 +77,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [isOpen, initialMode]);
 
-  // Standard Login & First-Run Claim state
+  // Standard Login state
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [claimMode, setClaimMode] = useState<{ type: 'admin' | 'account'; identifier: string } | null>(null);
-  const [claimPassword, setClaimPassword] = useState('');
-  const [claimConfirmPassword, setClaimConfirmPassword] = useState('');
-  const [showClaimPassword, setShowClaimPassword] = useState(false);
 
   // Doctor Enter state
   const [selectedDoctorForAuth, setSelectedDoctorForAuth] = useState<Doctor | null>(null);
   const [doctorPinInput, setDoctorPinInput] = useState('');
   const [showDoctorPin, setShowDoctorPin] = useState(false);
   const [doctorSearch, setDoctorSearch] = useState('');
+  const [selectedDoctorDistrict, setSelectedDoctorDistrict] = useState('all');
   const [showDocResetModal, setShowDocResetModal] = useState(false);
   const [doctorClaimMode, setDoctorClaimMode] = useState(false);
   const [doctorClaimPin, setDoctorClaimPin] = useState('');
@@ -294,17 +293,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     triggerHaptic('medium');
 
     const iden = loginIdentifier.trim();
+    const cleanLowerIden = iden.toLowerCase();
     const pwd = loginPassword;
+
+    if (
+      cleanLowerIden === 'developer' ||
+      cleanLowerIden === 'dev' ||
+      cleanLowerIden === 'admin' ||
+      cleanLowerIden === 'administrator' ||
+      cleanLowerIden === 'developer@xenonhealth.org.np' ||
+      cleanLowerIden === 'dev@xenonhealth.org.np' ||
+      cleanLowerIden === 'developer_access'
+    ) {
+      setLoading(false);
+      triggerHaptic('warning');
+      setError('Administrator access is not permitted from the public sign-in portal.');
+      return;
+    }
 
     try {
       const res = await api.login(iden, pwd);
       if (res.success && res.user) {
+        if (res.user.role === 'developer') {
+          setLoading(false);
+          setError('Administrator access is not permitted from the public sign-in portal.');
+          return;
+        }
         setFailedAttempts(0);
         setLockoutExpiry(null);
         setLoading(false);
         triggerHaptic('success');
 
-        if (res.user.role !== 'developer' && res.user.email && res.user.email.includes('@')) {
+        if (res.user.email && res.user.email.includes('@')) {
           workspaceService.sendSecurityAlertEmail(res.user.email, res.user.full_name, 'login').catch(() => {});
         }
 
@@ -312,21 +332,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
 
-      if (res.requiresAdminClaim) {
-        setClaimMode({ type: 'admin', identifier: iden });
-        setClaimPassword('');
-        setClaimConfirmPassword('');
-        setError('');
-        setSuccessMsg('First-time Administrator setup: create your password (min 8 characters) to claim admin access.');
-        return;
-      }
-
       if (res.requiresAccountClaim) {
-        setClaimMode({ type: 'account', identifier: res.username || iden });
-        setClaimPassword('');
-        setClaimConfirmPassword('');
+        const targetAccount = res.username || iden;
+        setShowRecoveryFlow(true);
+        setRecoveryTarget(targetAccount);
+        setRecoveryErrorMsg('');
+        setRecoverySuccessMsg('');
+        if (pwd.length >= 8) {
+          setRecoveryNewPassword(pwd);
+          setRecoveryConfirmPassword(pwd);
+        }
         setError('');
-        setSuccessMsg('First-time account setup: create your password (min 8 characters) to activate this account.');
+        setSuccessMsg('');
+        const otpRes = await api.requestPasswordReset(targetAccount, getCachedAccessToken());
+        if (otpRes.success) {
+          setRecoveryOtpSent(true);
+          setRecoverySuccessMsg(
+            otpRes.message ||
+              `Gmail OTP sent to ${otpRes.sentTo || 'your registered Gmail'}. Enter the 6-digit code to save your password.`
+          );
+        } else {
+          setRecoveryErrorMsg(
+            otpRes.error || 'Gmail OTP verification is required before saving your password after a cache reset.'
+          );
+        }
         return;
       }
 
@@ -362,44 +391,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     } catch (err: any) {
       console.warn('Login request error:', err);
       setError(err?.message || 'Authentication service temporary error. Please retry.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // First-Run Password Claim Handler (Developer Admin or Seeded User)
-  const handleClaimAccountSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!claimMode) return;
-    setError('');
-
-    if (claimPassword.length < 8) {
-      setError('Password must be at least 8 characters long.');
-      return;
-    }
-    if (claimPassword !== claimConfirmPassword) {
-      setError('Passwords do not match. Please verify both fields.');
-      return;
-    }
-
-    setLoading(true);
-    triggerHaptic('medium');
-    try {
-      const res =
-        claimMode.type === 'admin'
-          ? await api.claimAdmin(claimPassword)
-          : await api.claimAccount(claimMode.identifier, claimPassword);
-
-      if (res.success && res.user) {
-        triggerHaptic('success');
-        setClaimMode(null);
-        setSuccessMsg('');
-        onLoginSuccess(res.user);
-      } else {
-        setError(res.error || 'Failed to activate account password.');
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Failed to activate account password.');
     } finally {
       setLoading(false);
     }
@@ -592,16 +583,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const filteredDoctors = useMemo(() => {
+    const districtMap = new Map<string, string>();
+    for (const h of hospitals || []) {
+      if (h?.id) districtMap.set(h.id, h.district);
+      if (h?.name) districtMap.set(h.name.toLowerCase(), h.district);
+    }
     const q = doctorSearch.trim().toLowerCase();
-    if (!q) return doctors;
-    return doctors.filter(
-      (d) =>
+    return doctors.filter((d) => {
+      const matchesQ =
+        !q ||
         d.name.toLowerCase().includes(q) ||
         d.specialty.toLowerCase().includes(q) ||
         d.nmc_number.toLowerCase().includes(q) ||
-        d.hospital.toLowerCase().includes(q)
-    );
-  }, [doctors, doctorSearch]);
+        d.hospital.toLowerCase().includes(q);
+      if (!matchesQ) return false;
+      if (selectedDoctorDistrict !== 'all') {
+        const mapped =
+          (d.hospital_id && districtMap.get(d.hospital_id)) ||
+          districtMap.get((d.hospital || '').toLowerCase()) ||
+          '';
+        return (
+          mapped.toLowerCase() === selectedDoctorDistrict.toLowerCase() ||
+          (d.hospital || '').toLowerCase().includes(selectedDoctorDistrict.toLowerCase())
+        );
+      }
+      return true;
+    });
+  }, [doctors, hospitals, doctorSearch, selectedDoctorDistrict]);
 
   if (!isOpen) return null;
 
@@ -710,85 +718,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 1: STANDARD LOGIN OR FIRST-RUN CLAIM */}
+        {/* TAB 1: STANDARD LOGIN */}
         {/* ========================================================================= */}
-        {activeTab === 'login' && claimMode && (
-          <form onSubmit={handleClaimAccountSubmit} className="space-y-3.5 text-xs">
-            <div className="p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 text-indigo-900 dark:text-indigo-200">
-              <p className="font-bold">
-                {claimMode.type === 'admin'
-                  ? 'First-Time System Administrator Setup'
-                  : `Activate Account (${claimMode.identifier})`}
-              </p>
-              <p className="text-[11px] opacity-90 mt-0.5">
-                Choose a strong password (minimum 8 characters) to secure this account.
-              </p>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                New Password (min 8 chars) *
-              </label>
-              <div className="relative">
-                <input
-                  type={showClaimPassword ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  value={claimPassword}
-                  onChange={(e) => setClaimPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowClaimPassword(!showClaimPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                >
-                  {showClaimPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                Confirm New Password *
-              </label>
-              <input
-                type={showClaimPassword ? 'text' : 'password'}
-                required
-                minLength={8}
-                value={claimConfirmPassword}
-                onChange={(e) => setClaimConfirmPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setClaimMode(null);
-                  setError('');
-                  setSuccessMsg('');
-                }}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
-              >
-                Back
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-md cursor-pointer flex items-center justify-center gap-2"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>{loading ? 'Securing...' : 'Save Password & Sign In'}</span>
-              </button>
-            </div>
-          </form>
-        )}
-
-        {activeTab === 'login' && !claimMode && (
+        {activeTab === 'login' && (
           <div className="space-y-3.5 text-xs">
             {/* Open Continue with Google CTA */}
             <div className="space-y-1.5">
@@ -828,7 +760,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 required
                 value={loginIdentifier}
                 onChange={(e) => setLoginIdentifier(e.target.value)}
-                placeholder="e.g. nepal or developer"
+                placeholder="e.g. nepal or patient@gmail.com"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
               />
             </div>
@@ -1127,19 +1059,58 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </p>
                 </div>
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={doctorSearch}
-                    onChange={(e) => setDoctorSearch(e.target.value)}
-                    placeholder="Search doctor name or NMC number (e.g. Sanduk Ruit)..."
-                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={doctorSearch}
+                      onChange={(e) => setDoctorSearch(e.target.value)}
+                      placeholder="Search doctor name, hospital or NMC number..."
+                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <select
+                    aria-label="Filter doctors by 77 districts and District Hospitals"
+                    value={selectedDoctorDistrict}
+                    onChange={(e) => setSelectedDoctorDistrict(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="all">All 77 Districts &amp; District Hospitals</option>
+                    {NEPAL_PROVINCES.map((prov) => (
+                      <optgroup key={prov} label={prov}>
+                        {NEPAL_77_DISTRICTS.filter((d) => d.province === prov).map((d) => (
+                          <option key={d.id} value={d.name}>
+                            {d.name} · {d.hospitalName}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                  {selectedDoctorDistrict !== 'all' && getDistrictHospitalByDistrictName(selectedDoctorDistrict) && (
+                    <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {getDistrictHospitalByDistrictName(selectedDoctorDistrict)?.name}
+                      </span>{' '}
+                      · {getDistrictHospitalByDistrictName(selectedDoctorDistrict)?.phone}
+                    </div>
+                  )}
                 </div>
 
                 <div className="max-h-60 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
-                  {filteredDoctors.map((doc) => (
+                  {filteredDoctors.length === 0 ? (
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-[11px] text-slate-500 space-y-2">
+                      <p>No practitioner currently assigned to {selectedDoctorDistrict}.</p>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDoctorDistrict('all')}
+                        className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold cursor-pointer"
+                      >
+                        Show All Specialists
+                      </button>
+                    </div>
+                  ) : (
+                    filteredDoctors.map((doc) => (
                     <div
                       key={doc.id}
                       onClick={() => {
@@ -1169,7 +1140,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <ChevronRight className="w-3 h-3" />
                       </span>
                     </div>
-                  ))}
+                  ))
+                  )}
                 </div>
               </>
             ) : (
@@ -1493,16 +1465,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                  {language === 'np' ? 'जिल्ला / ठेगाना *' : 'District / City *'}
+                  {language === 'np' ? 'जिल्ला (७७ जिल्ला) *' : 'District (All 77 Districts) *'}
                 </label>
-                <input
-                  type="text"
+                <select
                   required
                   value={patDistrict}
                   onChange={(e) => setPatDistrict(e.target.value)}
-                  placeholder="Kathmandu, Lalitpur, Pokhara..."
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium"
-                />
+                >
+                  {NEPAL_PROVINCES.map((prov) => (
+                    <optgroup key={prov} label={prov}>
+                      {NEPAL_77_DISTRICTS.filter((d) => d.province === prov).map((d) => (
+                        <option key={d.id} value={d.name}>
+                          {d.name} ({d.hq})
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                {getDistrictHospitalByDistrictName(patDistrict) && (
+                  <p className="mt-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                    Hospital: {getDistrictHospitalByDistrictName(patDistrict)?.name}
+                  </p>
+                )}
               </div>
 
               <div>

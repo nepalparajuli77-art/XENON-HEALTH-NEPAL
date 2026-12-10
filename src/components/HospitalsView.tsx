@@ -21,7 +21,8 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { Hospital, Language } from '../types';
-import { t } from '../data/mockData';
+import { t, NEPAL_77_DISTRICTS } from '../data/mockData';
+import { NEPAL_PROVINCES } from '../data/nepal77Hospitals';
 import { api } from '../services/api';
 
 interface HospitalsViewProps {
@@ -78,8 +79,10 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
   const [formSpecialties, setFormSpecialties] = useState('Emergency & Trauma, General Medicine');
 
   const districts = useMemo(() => {
-    const list = Array.from(new Set(hospitals.map((h) => h.district)));
-    return ['all', ...list];
+    const present = Array.from(
+      new Set<string>(hospitals.map((h) => h.district).filter((d): d is string => Boolean(d)))
+    ).sort((a, b) => a.localeCompare(b));
+    return ['all', ...present];
   }, [hospitals]);
 
   const filteredHospitals = useMemo(() => {
@@ -279,20 +282,41 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto scrollbar-none">
-          {districts.map((d) => (
-            <button
-              key={d}
-              onClick={() => setSelectedDistrict(d)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                selectedDistrict === d
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
-                  : 'bg-[#F1F5F9] dark:bg-[#1E293B] text-black dark:text-white hover:bg-neutral-200 dark:hover:bg-[#283548] border border-black/5 dark:border-white/5'
-              }`}
-            >
-              <span>{d === 'all' ? 'All Districts' : d}</span>
-            </button>
-          ))}
+        <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
+          <select
+            aria-label="Filter hospitals by district"
+            value={selectedDistrict}
+            onChange={(e) => setSelectedDistrict(e.target.value)}
+            className="w-full md:w-64 px-3.5 py-2.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#1E293B] border border-black/10 dark:border-white/10 text-xs font-bold text-black dark:text-white focus:outline-hidden focus:ring-2 focus:ring-red-600 cursor-pointer"
+          >
+            <option value="all">
+              {language === 'np'
+                ? `सबै ७७ जिल्ला (${hospitals.length} अस्पताल)`
+                : `All 77 Districts (${hospitals.length} Hospitals)`}
+            </option>
+            {NEPAL_PROVINCES.map((prov) => {
+              const provDistricts = NEPAL_77_DISTRICTS.filter((d) => d.province === prov);
+              return (
+                <optgroup key={prov} label={`${prov} (${provDistricts.length})`}>
+                  {provDistricts.map((d) => {
+                    const count = hospitals.filter((h) => h.district === d.name).length;
+                    return (
+                      <option key={d.id} value={d.name}>
+                        {d.name} ({count})
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              );
+            })}
+            {districts
+              .filter((d) => d !== 'all' && !NEPAL_77_DISTRICTS.some((nd) => nd.name === d))
+              .map((extra) => (
+                <option key={extra} value={extra}>
+                  {extra}
+                </option>
+              ))}
+          </select>
         </div>
       </div>
 
@@ -499,13 +523,15 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
                     onChange={(e) => setFormDistrict(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                   >
-                    <option value="Kathmandu">Kathmandu (काठमाडौं)</option>
-                    <option value="Bhaktapur">Bhaktapur (भक्तपुर - गठ्ठाघर/ठिमी)</option>
-                    <option value="Lalitpur">Lalitpur (ललितपुर - पाटन)</option>
-                    <option value="Kaski">Kaski / Pokhara (कास्की/पोखरा)</option>
-                    <option value="Chitwan">Chitwan / Bharatpur (चितवन)</option>
-                    <option value="Morang">Morang / Biratnagar (मोरङ)</option>
-                    <option value="Banke">Banke / Nepalgunj (बाँके)</option>
+                    {NEPAL_PROVINCES.map((prov) => (
+                      <optgroup key={prov} label={prov}>
+                        {NEPAL_77_DISTRICTS.filter((d) => d.province === prov).map((d) => (
+                          <option key={d.id} value={d.name}>
+                            {d.name} ({d.hq})
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
                   </select>
                 </div>
 

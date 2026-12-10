@@ -232,6 +232,63 @@ class ApiService {
     }
   }
 
+  async requestAdminPasswordReset(): Promise<{
+    success: boolean;
+    sentTo?: string;
+    contactEmail?: string;
+    sender?: string;
+    message?: string;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/admin-request-reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        return {
+          success: true,
+          sentTo: data.sentTo,
+          contactEmail: data.contactEmail,
+          sender: data.sender,
+          message: data.message
+        };
+      }
+      return {
+        success: false,
+        contactEmail: data.contactEmail || 'nepal.parajuli.77@gmail.com',
+        sender: data.sender || 'aaravpr2011.alt@gmail.com',
+        error: data.error || 'To reset the administrator password, contact nepal.parajuli.77@gmail.com.'
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        contactEmail: 'nepal.parajuli.77@gmail.com',
+        error: err?.message || 'Unable to reach recovery service.'
+      };
+    }
+  }
+
+  async confirmAdminPasswordReset(otp: string, newPassword: string): Promise<AuthResponse> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/admin-reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otp, newPassword })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.user && data.token) {
+        this.setAuthToken(data.token, data.expiresAt);
+        const safeUser = stripSensitiveUserFields(data.user);
+        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
+      }
+      return { success: false, error: data.error || 'Failed to verify recovery code.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Password recovery service unreachable.' };
+    }
+  }
+
   async loginWithGoogle(idToken: string): Promise<AuthResponse> {
     try {
       const res = await fetch(`${this.baseUrl}/auth/google`, {

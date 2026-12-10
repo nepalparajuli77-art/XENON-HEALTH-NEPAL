@@ -3,7 +3,7 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/?lang=en"/>
@@ -12,7 +12,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/xenon</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/xenon?lang=en"/>
@@ -21,7 +21,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?lang=en"/>
@@ -30,7 +30,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?lang=en"/>
@@ -39,7 +39,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/emergency</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/emergency?lang=en"/>
@@ -48,7 +48,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/nmc</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/nmc?lang=en"/>
@@ -57,7 +57,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/altitude</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/altitude?lang=en"/>
@@ -66,7 +66,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/location-medevac</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/location-medevac?lang=en"/>
@@ -75,25 +75,25 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/book</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/records</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.75</priority>
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/lab</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.75</priority>
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_001</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_001&amp;lang=en"/>
@@ -102,7 +102,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_002</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_002&amp;lang=en"/>
@@ -111,7 +111,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_003</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_003&amp;lang=en"/>
@@ -120,7 +120,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_004</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_004&amp;lang=en"/>
@@ -129,7 +129,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_005</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_005&amp;lang=en"/>
@@ -138,7 +138,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_006</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_006&amp;lang=en"/>
@@ -147,7 +147,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_007</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_007&amp;lang=en"/>
@@ -156,7 +156,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_008</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_008&amp;lang=en"/>
@@ -165,7 +165,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_009</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_009&amp;lang=en"/>
@@ -174,7 +174,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_010</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_010&amp;lang=en"/>
@@ -183,7 +183,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_011</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_011&amp;lang=en"/>
@@ -192,7 +192,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_012</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_012&amp;lang=en"/>
@@ -201,7 +201,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_013</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_013&amp;lang=en"/>
@@ -210,7 +210,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_014</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_014&amp;lang=en"/>
@@ -219,7 +219,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_015</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_015&amp;lang=en"/>
@@ -228,7 +228,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_016</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_016&amp;lang=en"/>
@@ -237,7 +237,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_017</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_017&amp;lang=en"/>
@@ -246,7 +246,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_018</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_018&amp;lang=en"/>
@@ -255,7 +255,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_019</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_019&amp;lang=en"/>
@@ -264,7 +264,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_020</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/doctors?doctor=doc_020&amp;lang=en"/>
@@ -273,7 +273,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_001</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_001&amp;lang=en"/>
@@ -282,7 +282,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_002</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_002&amp;lang=en"/>
@@ -291,7 +291,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_003</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_003&amp;lang=en"/>
@@ -300,7 +300,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_004</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_004&amp;lang=en"/>
@@ -309,7 +309,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_005</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_005&amp;lang=en"/>
@@ -318,7 +318,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_006</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_006&amp;lang=en"/>
@@ -327,7 +327,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_007</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_007&amp;lang=en"/>
@@ -336,7 +336,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_008</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_008&amp;lang=en"/>
@@ -345,7 +345,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_009</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_009&amp;lang=en"/>
@@ -354,7 +354,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_010</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_010&amp;lang=en"/>
@@ -363,7 +363,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_011</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_011&amp;lang=en"/>
@@ -372,7 +372,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_012</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_012&amp;lang=en"/>
@@ -381,7 +381,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_013</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_013&amp;lang=en"/>
@@ -390,7 +390,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_014</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_014&amp;lang=en"/>
@@ -399,7 +399,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_015</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_015&amp;lang=en"/>
@@ -408,7 +408,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_016</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_016&amp;lang=en"/>
@@ -417,7 +417,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_017</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_017&amp;lang=en"/>
@@ -426,7 +426,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_018</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_018&amp;lang=en"/>
@@ -435,7 +435,7 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_019</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_019&amp;lang=en"/>
@@ -444,11 +444,704 @@
   </url>
   <url>
     <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_020</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.80</priority>
     <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_020&amp;lang=en"/>
     <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_020&amp;lang=np"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_020"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_01</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_01&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_01&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_01"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_02</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_02&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_02&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_02"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_03</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_03&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_03&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_03"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_04</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_04&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_04&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_04"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_05</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_05&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_05&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_05"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_06</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_06&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_06&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_06"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_07</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_07&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_07&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_07"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_08</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_08&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_08&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_08"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_09</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_09&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_09&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_09"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_10</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_10&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_10&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_10"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_11</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_11&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_11&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_11"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_12</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_12&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_12&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_12"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_13</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_13&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_13&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_13"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_14</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_14&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_14&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_14"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_15</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_15&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_15&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_15"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_16</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_16&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_16&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_16"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_17</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_17&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_17&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_17"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_18</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_18&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_18&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_18"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_19</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_19&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_19&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_19"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_20</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_20&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_20&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_20"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_21</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_21&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_21&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_21"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_22</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_22&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_22&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_22"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_23</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_23&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_23&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_23"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_24</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_24&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_24&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_24"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_25</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_25&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_25&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_25"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_26</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_26&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_26&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_26"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_27</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_27&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_27&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_27"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_28</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_28&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_28&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_28"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_29</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_29&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_29&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_29"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_30</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_30&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_30&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_30"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_31</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_31&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_31&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_31"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_32</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_32&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_32&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_32"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_33</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_33&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_33&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_33"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_34</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_34&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_34&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_34"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_35</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_35&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_35&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_35"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_36</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_36&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_36&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_36"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_37</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_37&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_37&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_37"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_38</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_38&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_38&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_38"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_39</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_39&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_39&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_39"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_40</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_40&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_40&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_40"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_41</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_41&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_41&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_41"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_42</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_42&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_42&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_42"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_43</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_43&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_43&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_43"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_44</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_44&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_44&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_44"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_45</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_45&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_45&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_45"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_46</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_46&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_46&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_46"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_47</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_47&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_47&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_47"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_48</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_48&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_48&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_48"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_49</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_49&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_49&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_49"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_50</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_50&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_50&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_50"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_51</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_51&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_51&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_51"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_52</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_52&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_52&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_52"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_53</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_53&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_53&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_53"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_54</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_54&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_54&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_54"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_55</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_55&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_55&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_55"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_56</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_56&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_56&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_56"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_57</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_57&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_57&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_57"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_58</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_58&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_58&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_58"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_59</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_59&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_59&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_59"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_60</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_60&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_60&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_60"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_61</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_61&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_61&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_61"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_62</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_62&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_62&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_62"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_63</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_63&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_63&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_63"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_64</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_64&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_64&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_64"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_65</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_65&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_65&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_65"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_66</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_66&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_66&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_66"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_67</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_67&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_67&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_67"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_68</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_68&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_68&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_68"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_69</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_69&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_69&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_69"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_70</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_70&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_70&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_70"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_71</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_71&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_71&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_71"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_72</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_72&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_72&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_72"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_73</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_73&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_73&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_73"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_74</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_74&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_74&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_74"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_75</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_75&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_75&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_75"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_76</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_76&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_76&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_76"/>
+  </url>
+  <url>
+    <loc>https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_77</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.80</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_77&amp;lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ne" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_77&amp;lang=np"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ais-dev-hrtkobdh62jfhuvvdtu3v2-250778956559.asia-east1.run.app/hospitals?hospital=hosp_dist_77"/>
   </url>
 </urlset>

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { User, Language } from '../types';
 import { triggerHaptic } from '../utils/haptics';
+import { NEPAL_77_DISTRICTS, NEPAL_PROVINCES, getDistrictHospitalByDistrictName } from '../data/nepal77Hospitals';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -23,14 +24,6 @@ interface EditProfileModalProps {
   language: Language;
   onSave: (updatedUser: User) => Promise<void> | void;
 }
-
-const NEPAL_DISTRICTS = [
-  'Kathmandu', 'Lalitpur', 'Bhaktapur', 'Kaski (Pokhara)', 'Chitwan',
-  'Morang (Biratnagar)', 'Jhapa', 'Rupandehi (Butwal)', 'Dhanusha (Janakpur)',
-  'Parsa (Birgunj)', 'Sunsari (Dharan)', 'Banke (Nepalgunj)', 'Surkhet',
-  'Kailali (Dhangadhi)', 'Solukhumbu (Everest)', 'Mustang', 'Manang', 'Gorkha',
-  'Makwanpur (Hetauda)', 'Kavrepalanchok'
-];
 
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   isOpen,
@@ -259,24 +252,35 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
             <div>
               <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
-                {language === 'np' ? 'जिल्ला' : 'District'}
+                {language === 'np' ? 'जिल्ला (७७ जिल्ला)' : 'District (All 77 Districts)'}
               </label>
               <div className="relative">
                 <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  list="nepal-districts-list"
-                  value={district}
+                <select
+                  value={
+                    NEPAL_77_DISTRICTS.find(
+                      (d) => district && d.name.toLowerCase() === district.split('(')[0].trim().toLowerCase()
+                    )?.name || district || 'Kathmandu'
+                  }
                   onChange={(e) => setDistrict(e.target.value)}
-                  placeholder="Kathmandu"
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium focus:ring-2 focus:ring-teal-500 focus:outline-none"
-                />
-                <datalist id="nepal-districts-list">
-                  {NEPAL_DISTRICTS.map((d) => (
-                    <option key={d} value={d} />
+                >
+                  {NEPAL_PROVINCES.map((prov) => (
+                    <optgroup key={prov} label={prov}>
+                      {NEPAL_77_DISTRICTS.filter((d) => d.province === prov).map((d) => (
+                        <option key={d.id} value={d.name}>
+                          {d.name} ({d.hq})
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
-                </datalist>
+                </select>
               </div>
+              {getDistrictHospitalByDistrictName(district) && (
+                <p className="mt-1 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
+                  District Hospital: {getDistrictHospitalByDistrictName(district)?.name}
+                </p>
+              )}
             </div>
           </div>
 

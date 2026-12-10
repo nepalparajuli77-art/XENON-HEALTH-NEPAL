@@ -205,7 +205,13 @@ export default function App() {
   const [hospitals, setHospitals] = useState<Hospital[]>(() => {
     try {
       const cached = localStorage.getItem('xenon_hospitals');
-      if (cached) return JSON.parse(cached);
+      if (cached) {
+        const parsed = JSON.parse(cached) as Hospital[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const seen = new Set(parsed.map((h) => h.id));
+          return [...parsed, ...INITIAL_HOSPITALS.filter((h) => !seen.has(h.id))];
+        }
+      }
     } catch {}
     return INITIAL_HOSPITALS;
   });
@@ -298,6 +304,13 @@ export default function App() {
   });
 
   const [preselectedHospitalForMap, setPreselectedHospitalForMap] = useState<Hospital | null>(null);
+  const [focusedHospitalId, setFocusedHospitalId] = useState<string | null>(initialUrl.hospitalId || null);
+
+  const handleOpenHospitalById = (hospId: string) => {
+    setFocusedHospitalId(hospId);
+    setCurrentTab('hospitals');
+    syncUrlWithState('hospitals', { hospitalId: hospId, lang: language });
+  };
 
   const handleNavigateToMap = (hospId?: string) => {
     if (hospId) {
@@ -637,6 +650,8 @@ export default function App() {
 
   // Protected Navigation Interceptor
   const handleSelectTab = (tab: string) => {
+    setFocusedHospitalId(null);
+
     // Entering /developer always routes to the dedicated password gate
     if (tab === 'developer') {
       setAuthModalOpen(false);
@@ -721,20 +736,19 @@ export default function App() {
   };
 
   const handleLoginSuccess = (user: User) => {
+    if (user.role === 'developer') {
+      showToast('Administrator access requires dedicated System Operations verification.');
+      return;
+    }
     markSiteOperated();
     setCurrentUser(user);
     setAuthModalOpen(false);
-    const isAdmin = user.role === 'developer';
-    setAdminConsoleUnlocked(isAdmin);
-    const targetTab = isAdmin ? 'developer' : user.role === 'doctor' ? 'doctors' : 'dashboard';
+    setAdminConsoleUnlocked(false);
+    const targetTab = user.role === 'doctor' ? 'doctors' : 'dashboard';
     setCurrentTab(targetTab);
-    syncUrlWithState(targetTab, { lang: isAdmin ? 'en' : language });
+    syncUrlWithState(targetTab, { lang: language });
     try {
-      if (isAdmin) {
-        localStorage.removeItem('telemed_current_user');
-      } else {
-        localStorage.setItem('telemed_current_user', JSON.stringify(user));
-      }
+      localStorage.setItem('telemed_current_user', JSON.stringify(user));
     } catch (e) {
       console.warn(e);
     }
@@ -1021,6 +1035,7 @@ export default function App() {
         {adminConsoleUnlocked && currentUser?.role === 'developer' ? (
           <DeveloperConsoleView
             doctors={doctors}
+            hospitals={hospitals}
             users={users}
             appointments={appointments}
             prescriptions={prescriptions}
@@ -1212,9 +1227,11 @@ export default function App() {
             ) : (
               <DoctorsView
                 doctors={doctors}
+                hospitals={hospitals}
                 language={language}
                 onBookDoctor={(doc) => handleOpenBookModal(doc)}
                 onOpenDoctorRegister={() => handleOpenAuth('doctor-login')}
+                onOpenHospital={handleOpenHospitalById}
                 initialDoctorId={initialUrl.doctorId}
                 initialSearchQuery={initialUrl.searchQuery}
               />
@@ -1227,7 +1244,7 @@ export default function App() {
               language={language}
               onOpenChat={handleOpenChat}
               onNavigateToMap={handleNavigateToMap}
-              initialHospitalId={initialUrl.hospitalId}
+              initialHospitalId={focusedHospitalId}
               initialSearchQuery={initialUrl.searchQuery}
               onHospitalAdded={(newHospital) => {
                 setHospitals((prev) => [newHospital, ...prev.filter((h) => h.id !== newHospital.id)]);
@@ -1317,10 +1334,12 @@ export default function App() {
         isOpen={bookModalOpen}
         doctor={selectedDoctorForBooking}
         doctors={doctors}
+        hospitals={hospitals}
         currentUser={activeUser}
         language={language}
         onClose={handleCloseBookModal}
         onConfirmBooking={handleConfirmBooking}
+        onOpenHospital={handleOpenHospitalById}
       />
 
       <ChatModal

@@ -664,6 +664,8 @@ function isValidEmailAddress(value: unknown): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
+const ADMIN_RECOVERY_EMAIL = 'nepal.parajuli.77@gmail.com';
+
 const INITIAL_SERVER_USERS: ServerUser[] = [
   {
     id: "usr_nepal",
@@ -687,7 +689,7 @@ const INITIAL_SERVER_USERS: ServerUser[] = [
     role: "developer",
     full_name: "Developer (Admin & Operations)",
     phone: "+977-9801234567",
-    email: "developer@xenonhealth.org.np",
+    email: ADMIN_RECOVERY_EMAIL,
     created_at: "2026-09-01T08:00:00.000Z"
   },
   {
@@ -705,6 +707,22 @@ const INITIAL_SERVER_USERS: ServerUser[] = [
   }
 ];
 
+function mergeSeedHospitals(existing: any[], seedHospitals: any[]): any[] {
+  const base = Array.isArray(existing)
+    ? existing.map((h) =>
+        h && h.id === 'hosp_007' && h.district === 'Pokhara' ? { ...h, district: 'Kaski' } : h
+      )
+    : [];
+  const seen = new Set(base.map((h) => h?.id).filter(Boolean));
+  for (const s of seedHospitals) {
+    if (s && s.id && !seen.has(s.id)) {
+      base.push(s);
+      seen.add(s.id);
+    }
+  }
+  return base;
+}
+
 function loadDatabase(): DatabaseSchema {
   const seedHospitals = getSeedHospitals();
   try {
@@ -714,7 +732,7 @@ function loadDatabase(): DatabaseSchema {
       return {
         users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : INITIAL_SERVER_USERS,
         doctors: Array.isArray(parsed.doctors) ? parsed.doctors : [],
-        hospitals: Array.isArray(parsed.hospitals) && parsed.hospitals.length > 0 ? parsed.hospitals : seedHospitals,
+        hospitals: mergeSeedHospitals(parsed.hospitals, seedHospitals),
         vitals: parsed.vitals && typeof parsed.vitals === 'object' ? parsed.vitals : {},
         healthSyncQueue: parsed.healthSyncQueue && typeof parsed.healthSyncQueue === 'object' ? parsed.healthSyncQueue : {},
         healthConnections: parsed.healthConnections && typeof parsed.healthConnections === 'object' ? parsed.healthConnections : {},
@@ -1036,8 +1054,10 @@ app.post('/api/auth/admin-unlock', rateLimitMiddleware(20, 60000), (req, res) =>
   if (!hasConfiguredCredential) {
     return res.status(401).json({
       success: false,
-      error: 'Administrator password is not configured yet. Create a strong password (min 8 chars) to protect admin access.',
-      requiresAdminClaim: true
+      error: `Gmail OTP verification via ${ADMIN_RECOVERY_EMAIL} is required to set or rewrite the administrator password.`,
+      requiresAdminClaim: true,
+      requiresOtpRewrite: true,
+      contactEmail: ADMIN_RECOVERY_EMAIL
     });
   }
 
@@ -1090,6 +1110,134 @@ app.post('/api/auth/admin-unlock', rateLimitMiddleware(20, 60000), (req, res) =>
     token,
     expiresAt,
     unlockedAt: new Date().toISOString()
+  });
+});
+
+// Dedicated Admin Password Recovery OTP Request (Always dispatches strictly to ADMIN_RECOVERY_EMAIL)
+app.post('/api/auth/admin-request-reset', rateLimitMiddleware(8, 60000), async (req, res) => {
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+
+  let devUser = serverDb.users.find((u) => u.username === 'developer');
+  if (!devUser) {
+    devUser = { ...INITIAL_SERVER_USERS[1] };
+    serverDb.users.push(devUser);
+    saveDatabase(serverDb);
+  }
+
+  const otp = crypto.randomInt(100000, 999999).toString();
+  const { hash, salt } = hashPassword(otp);
+  passwordResetStore.set('admin:developer', {
+    otpHash: hash,
+    salt,
+    userId: devUser.id,
+    username: 'developer',
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    attempts: 0
+  });
+
+  const dispatchResult = await dispatchSystemEmail({
+    to: ADMIN_RECOVERY_EMAIL,
+    subject: 'XENON HEALTH Administrator Recovery Code',
+    html: buildOtpRecoveryEmailHtml({ fullName: 'System Administrator', otp }),
+    category: 'recovery_otp',
+    onLog: recordEmailDispatchLog
+  });
+
+  if (!dispatchResult.dispatched) {
+    return res.status(503).json({
+      success: false,
+      contactEmail: ADMIN_RECOVERY_EMAIL,
+      sender: dispatchResult.sender,
+      status: dispatchResult.status,
+      error: `To reset the administrator password, contact ${ADMIN_RECOVERY_EMAIL} (outbound delivery via ${dispatchResult.sender} requires SMTP_PASS).`
+    });
+  }
+
+  logSecurityEvent(
+    ip,
+    'PASSWORD_RESET',
+    'developer',
+    'info',
+    `Administrator recovery OTP dispatched from ${dispatchResult.sender} to ${ADMIN_RECOVERY_EMAIL}.`
+  );
+  return res.json({
+    success: true,
+    sentTo: ADMIN_RECOVERY_EMAIL,
+    contactEmail: ADMIN_RECOVERY_EMAIL,
+    sender: dispatchResult.sender,
+    message: `6-digit recovery code sent from ${dispatchResult.sender} to ${ADMIN_RECOVERY_EMAIL}.`
+  });
+});
+
+// Dedicated Admin Password Reset Confirmation via Verified OTP
+app.post('/api/auth/admin-reset-password', rateLimitMiddleware(10, 60000), (req, res) => {
+  const { otp, newPassword } = req.body || {};
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+
+  if (!otp || !newPassword || String(newPassword).trim().length < 8) {
+    return res.status(400).json({
+      success: false,
+      error: 'A 6-digit verification code and new password (minimum 8 characters) are required.'
+    });
+  }
+
+  const pending = passwordResetStore.get('admin:developer');
+  if (!pending || Date.now() > pending.expiresAt) {
+    passwordResetStore.delete('admin:developer');
+    return res.status(401).json({
+      success: false,
+      error: 'Verification code is missing or expired. Request a new code first.'
+    });
+  }
+
+  pending.attempts += 1;
+  if (pending.attempts > 5) {
+    passwordResetStore.delete('admin:developer');
+    return res.status(429).json({
+      success: false,
+      error: 'Too many invalid verification attempts. Please request a fresh code.'
+    });
+  }
+
+  if (!verifyPassword(String(otp).trim(), pending.otpHash, pending.salt)) {
+    return res.status(401).json({
+      success: false,
+      error: 'Invalid verification code.'
+    });
+  }
+
+  passwordResetStore.delete('admin:developer');
+
+  let devUser = serverDb.users.find((u) => u.username === 'developer');
+  if (!devUser) {
+    devUser = { ...INITIAL_SERVER_USERS[1] };
+    serverDb.users.push(devUser);
+  }
+
+  const { hash, salt } = hashPassword(String(newPassword).trim());
+  devUser.password_hash = hash;
+  devUser.password_salt = salt;
+  delete devUser.password;
+  devUser.updated_at = new Date().toISOString();
+  devUser.integrity_seal = generateIntegritySeal(devUser);
+  saveDatabase(serverDb);
+  clearFailedLogin('developer', ip);
+
+  logSecurityEvent(ip, 'PASSWORD_RESET', 'developer', 'info', 'Administrator password updated via Gmail OTP verification.');
+
+  const { token, expiresAt } = issueSessionToken({
+    userId: devUser.id,
+    username: devUser.username,
+    role: 'developer'
+  });
+
+  return res.json({
+    success: true,
+    user: sanitizePublicUser(devUser),
+    token,
+    expiresAt
   });
 });
 
@@ -1193,112 +1341,40 @@ app.post('/api/auth/google', rateLimitMiddleware(30, 60000), async (req, res) =>
   });
 });
 
-// Atomic First-Run Developer Account Claim (Blocked once claimed or env-configured)
+// Disabled open first-run admin claiming: require verified Gmail OTP via /api/auth/admin-request-reset + /api/auth/admin-reset-password
 app.post('/api/auth/claim-admin', rateLimitMiddleware(15, 60000), (req, res) => {
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
-
-  let devUser = serverDb.users.find((u) => u.username === 'developer');
-  if (!devUser) {
-    devUser = { ...INITIAL_SERVER_USERS[1] };
-    serverDb.users.push(devUser);
-  }
-
-  if (devUser.password_hash || devUser.password) {
-    return res.status(403).json({
-      success: false,
-      error: 'Developer account is already configured. Please sign in with your credentials.'
-    });
-  }
-
-  const newPassword = String(req.body?.password || '').trim();
-  if (newPassword.length < 8) {
-    return res.status(400).json({
-      success: false,
-      error: 'Developer password must be at least 8 characters long.'
-    });
-  }
-
-  const { hash, salt } = hashPassword(newPassword);
-  devUser.password_hash = hash;
-  devUser.password_salt = salt;
-  delete devUser.password;
-  devUser.updated_at = new Date().toISOString();
-  devUser.integrity_seal = generateIntegritySeal(devUser);
-  saveDatabase(serverDb);
-
-  const { token, expiresAt } = issueSessionToken({
-    userId: devUser.id,
-    username: devUser.username,
-    role: 'developer'
-  });
-
-  logSecurityEvent(ip, 'PROFILE_UPDATED', devUser.username, 'info', 'Initial developer passcode claimed.');
-  return res.json({
-    success: true,
-    user: sanitizePublicUser(devUser),
-    token,
-    expiresAt
+  logSecurityEvent(
+    ip,
+    'TAMPER_ALERT',
+    'developer',
+    'warning',
+    'Blocked unverified /api/auth/claim-admin attempt; Gmail OTP verification required.'
+  );
+  return res.status(403).json({
+    success: false,
+    requiresOtpRewrite: true,
+    contactEmail: ADMIN_RECOVERY_EMAIL,
+    error: `Gmail OTP verification via ${ADMIN_RECOVERY_EMAIL} is required before saving an administrator password.`
   });
 });
 
-// Atomic First-Run Claim for Unconfigured Seeded Patient/Doctor User Accounts
+// Disabled open unverified account claiming: require verified Gmail OTP via /api/auth/request-reset + /api/auth/reset-password
 app.post('/api/auth/claim-account', rateLimitMiddleware(20, 60000), (req, res) => {
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
-
-  const cleanId = String(req.body?.identifier || '').trim().toLowerCase();
-  const newPassword = String(req.body?.newPassword || req.body?.password || '').trim();
-
-  if (!cleanId || newPassword.length < 8) {
-    return res.status(400).json({
-      success: false,
-      error: 'Account identifier and a password of at least 8 characters are required.'
-    });
-  }
-
-  const user = serverDb.users.find(
-    (u) =>
-      u.username.toLowerCase() === cleanId ||
-      u.email.toLowerCase() === cleanId ||
-      (cleanId.replace(/[^0-9]/g, '').length >= 7 &&
-        u.phone.replace(/[^0-9]/g, '') === cleanId.replace(/[^0-9]/g, ''))
+  logSecurityEvent(
+    ip,
+    'TAMPER_ALERT',
+    String(req.body?.identifier || 'unknown').slice(0, 64),
+    'warning',
+    'Blocked unverified /api/auth/claim-account attempt; Gmail OTP verification required.'
   );
-
-  if (!user || user.role === 'developer') {
-    return res.status(404).json({
-      success: false,
-      error: 'Eligible account not found.'
-    });
-  }
-
-  if (user.password_hash || user.password) {
-    return res.status(403).json({
-      success: false,
-      error: 'Account password is already configured. Please sign in normally.'
-    });
-  }
-
-  const { hash, salt } = hashPassword(newPassword);
-  user.password_hash = hash;
-  user.password_salt = salt;
-  delete user.password;
-  user.updated_at = new Date().toISOString();
-  user.integrity_seal = generateIntegritySeal(user);
-  saveDatabase(serverDb);
-
-  const { token, expiresAt } = issueSessionToken({
-    userId: user.id,
-    username: user.username,
-    role: user.role
-  });
-
-  logSecurityEvent(ip, 'PROFILE_UPDATED', user.username, 'info', `First-run password configured for ${user.username}.`);
-  return res.json({
-    success: true,
-    user: sanitizePublicUser(user),
-    token,
-    expiresAt
+  return res.status(403).json({
+    success: false,
+    requiresOtpRewrite: true,
+    error: 'Gmail OTP verification is required before saving a new password for this account.'
   });
 });
 
@@ -1328,67 +1404,32 @@ app.post('/api/auth/login', rateLimitMiddleware(30, 60000), (req, res) => {
     });
   }
 
-  // Developer Authentication: verify against DEVELOPER_PASSCODE env or claimed password hash
+  // Block administrator access from the public sign-in endpoint
   const isDevAlias =
     cleanId === 'developer' ||
     cleanId === 'dev' ||
+    cleanId === 'admin' ||
+    cleanId === 'administrator' ||
     cleanId === 'developer@xenonhealth.org.np' ||
     cleanId === 'dev@xenonhealth.org.np' ||
     cleanId === 'developer_access';
 
   if (isDevAlias) {
-    let devUser = serverDb.users.find((u) => u.username === 'developer');
-    if (!devUser) {
-      devUser = { ...INITIAL_SERVER_USERS[1] };
-      serverDb.users.push(devUser);
-      saveDatabase(serverDb);
-    }
-
-    const envPasscode = (process.env.DEVELOPER_PASSCODE || '').trim();
-    const hasConfiguredCredential = Boolean(envPasscode) || Boolean(devUser.password_hash);
-    if (!hasConfiguredCredential) {
-      return res.status(401).json({
-        success: false,
-        error: 'Developer account is not configured yet. Set an administrator password first.',
-        requiresAdminClaim: true
-      });
-    }
-
-    const envMatches = envPasscode ? timingSafeSecretCompare(cleanPwd, envPasscode) : false;
-    const hashMatches =
-      devUser.password_hash && devUser.password_salt
-        ? verifyPassword(cleanPwd, devUser.password_hash, devUser.password_salt)
-        : false;
-
-    if (!envMatches && !hashMatches) {
-      const attempt = recordFailedLogin(cleanId, ip);
-      return res.status(401).json({
-        success: false,
-        error: attempt.locked
-          ? `Account locked due to 5 failed attempts. Please wait ${attempt.remainingSec}s.`
-          : `Invalid developer credentials. ${attempt.attemptsLeft} attempts remaining.`,
-        attemptsLeft: attempt.attemptsLeft,
-        locked: attempt.locked
-      });
-    }
-
-    clearFailedLogin(cleanId, ip);
-    logSecurityEvent(ip, 'LOGIN_SUCCESS', 'developer', 'info', 'Developer administrative session authenticated.');
-    const { token, expiresAt } = issueSessionToken({
-      userId: devUser.id,
-      username: devUser.username,
-      role: 'developer'
+    logSecurityEvent(ip, 'LOGIN_FAILURE', cleanId, 'warning', 'Blocked administrator sign-in attempt on public login endpoint.');
+    return res.status(403).json({
+      success: false,
+      error: 'Administrator sign-in is disabled from the public portal.'
     });
-    return res.json({ success: true, user: sanitizePublicUser(devUser), token, expiresAt });
   }
 
-  // User Lookup across username, email, phone
+  // User Lookup across non-developer username, email, phone
   const cleanDigits = cleanId.replace(/[^0-9]/g, '');
   const user = serverDb.users.find(
     (u) =>
-      u.username.toLowerCase() === cleanId ||
-      u.email.toLowerCase() === cleanId ||
-      (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits)
+      u.role !== 'developer' &&
+      (u.username.toLowerCase() === cleanId ||
+        u.email.toLowerCase() === cleanId ||
+        (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits))
   );
 
   if (!user) {
@@ -1403,8 +1444,9 @@ app.post('/api/auth/login', rateLimitMiddleware(30, 60000), (req, res) => {
   if (!user.password_hash && !user.password) {
     return res.status(401).json({
       success: false,
-      error: 'First-time sign-in requires setting a password for this account.',
+      error: 'Gmail OTP verification is required to save a new password for this account.',
       requiresAccountClaim: true,
+      requiresOtpRewrite: true,
       username: user.username
     });
   }
@@ -1651,10 +1693,18 @@ app.post('/api/auth/request-reset', rateLimitMiddleware(10, 60000), async (req, 
   const cleanDigits = cleanId.replace(/[^0-9]/g, '');
   const user = serverDb.users.find(
     (u) =>
-      u.username.toLowerCase() === cleanId ||
-      u.email.toLowerCase() === cleanId ||
-      (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits)
+      u.role !== 'developer' &&
+      (u.username.toLowerCase() === cleanId ||
+        u.email.toLowerCase() === cleanId ||
+        (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits))
   );
+
+  if (cleanId === 'developer' || cleanId === 'dev') {
+    return res.status(403).json({
+      success: false,
+      error: 'Administrator password reset is only permitted from the dedicated system operations console.'
+    });
+  }
 
   if (!user) {
     return res.status(404).json({ success: false, error: 'Account not found in database.' });
@@ -1726,9 +1776,10 @@ app.post('/api/auth/reset-password', rateLimitMiddleware(15, 60000), (req, res) 
   const cleanDigits = cleanId.replace(/[^0-9]/g, '');
   const user = serverDb.users.find(
     (u) =>
-      u.username.toLowerCase() === cleanId ||
-      u.email.toLowerCase() === cleanId ||
-      (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits)
+      u.role !== 'developer' &&
+      (u.username.toLowerCase() === cleanId ||
+        u.email.toLowerCase() === cleanId ||
+        (cleanDigits.length >= 7 && u.phone.replace(/[^0-9]/g, '') === cleanDigits))
   );
 
   if (!user) {

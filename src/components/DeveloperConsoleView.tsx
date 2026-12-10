@@ -28,7 +28,8 @@ import {
   ChevronRight,
   Server
 } from 'lucide-react';
-import { Doctor, User, Appointment, Prescription } from '../types';
+import { Doctor, Hospital, User, Appointment, Prescription } from '../types';
+import { INITIAL_HOSPITALS, NEPAL_77_DISTRICTS } from '../data/mockData';
 import { addActivityLog } from '../data/activityService';
 import { BackupsConsoleTabView } from './BackupsConsoleTabView';
 import { SitemapConsoleTabView } from './SitemapConsoleTabView';
@@ -45,6 +46,7 @@ type ConsoleSection =
 
 interface DeveloperConsoleViewProps {
   doctors: Doctor[];
+  hospitals?: Hospital[];
   users: User[];
   appointments: Appointment[];
   prescriptions: Prescription[];
@@ -76,6 +78,7 @@ const RAIL_ITEMS: Array<{
 
 export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   doctors,
+  hospitals = INITIAL_HOSPITALS,
   users,
   appointments,
   prescriptions,
@@ -279,13 +282,16 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
       showToast('Initial practitioner PIN must be at least 4 characters.');
       return;
     }
+    const matchedHosp = hospitals.find(
+      (h) => h.name.toLowerCase() === newDocHospital.trim().toLowerCase()
+    );
     const newDoc: Doctor = {
       id: `doc_${Date.now()}`,
       name: newDocName.trim().startsWith('Dr.') ? newDocName.trim() : `Dr. ${newDocName.trim()}`,
       nmc_number: newDocNmc.trim().toUpperCase(),
       specialty: newDocSpecialty.trim(),
       specialty_np: newDocSpecialty.trim(),
-      hospital_id: 'hosp_001',
+      hospital_id: matchedHosp ? matchedHosp.id : 'hosp_001',
       hospital: newDocHospital.trim(),
       degrees: newDocDegrees.trim(),
       experience_years: 10,
@@ -1164,12 +1170,21 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">Hospital</label>
+                <label className="block font-semibold mb-1">Hospital (All 77 Districts Supported)</label>
                 <input
                   type="text"
+                  list="xenon-admin-hospitals-list"
                   required
                   value={editingDoctor.hospital}
-                  onChange={(e) => setEditingDoctor({ ...editingDoctor, hospital: e.target.value })}
+                  onChange={(e) => {
+                    const nameVal = e.target.value;
+                    const matched = hospitals.find((h) => h.name.toLowerCase() === nameVal.trim().toLowerCase());
+                    setEditingDoctor({
+                      ...editingDoctor,
+                      hospital: nameVal,
+                      hospital_id: matched ? matched.id : editingDoctor.hospital_id
+                    });
+                  }}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
                 />
               </div>
@@ -1240,9 +1255,10 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold mb-1">District</label>
+                  <label className="block font-semibold mb-1">District (77 Nepal Districts)</label>
                   <input
                     type="text"
+                    list="xenon-admin-districts-list"
                     value={editingPatient.district || 'Kathmandu'}
                     onChange={(e) => setEditingPatient({ ...editingPatient, district: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
@@ -1405,10 +1421,12 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">Hospital *</label>
+                <label className="block font-semibold mb-1">Hospital * (All 77 District Hospitals Included)</label>
                 <input
                   type="text"
+                  list="xenon-admin-hospitals-list"
                   required
+                  placeholder="Type or select any of 97 hospitals / 77 district hospitals"
                   value={newDocHospital}
                   onChange={(e) => setNewDocHospital(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
@@ -1509,6 +1527,22 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
           </div>
         </div>
       )}
+
+      <datalist id="xenon-admin-hospitals-list">
+        {hospitals.map((h) => (
+          <option key={h.id} value={h.name}>
+            {h.district} · {h.type}
+          </option>
+        ))}
+      </datalist>
+
+      <datalist id="xenon-admin-districts-list">
+        {NEPAL_77_DISTRICTS.map((d) => (
+          <option key={d.id} value={d.name}>
+            {d.province} · {d.hospitalName}
+          </option>
+        ))}
+      </datalist>
 
       {toastMessage && (
         <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg bg-slate-900 dark:bg-slate-800 text-white border border-slate-700 text-xs font-semibold shadow-xl flex items-center gap-2">

@@ -1,4 +1,6 @@
 import { Doctor, Hospital, Appointment, Prescription, EmergencyContact, User, Language, FamilyMember, LabReport, MedevacBase } from '../types';
+import { NEPAL_77_DISTRICT_HOSPITALS, NEPAL_77_DISTRICTS, NEPAL_DISTRICT_NAMES } from './nepal77Hospitals';
+export { NEPAL_77_DISTRICT_HOSPITALS, NEPAL_77_DISTRICTS, NEPAL_DISTRICT_NAMES };
 
 export const INITIAL_USERS: User[] = [
   {
@@ -481,7 +483,7 @@ export const INITIAL_HOSPITALS: Hospital[] = [
     name: "Manipal Teaching Hospital",
     name_np: "मणिपाल शिक्षण अस्पताल",
     address: "Pokhara-11, Kaski",
-    district: "Pokhara",
+    district: "Kaski",
     phone: "+977-061-526416",
     emergency: "+977-061-526000",
     email: "info@manipal.edu.np",
@@ -735,7 +737,8 @@ export const INITIAL_HOSPITALS: Hospital[] = [
     lat: 27.6788,
     lng: 85.3670,
     description: "Premier tertiary multi-specialty community teaching hospital on Araniko Highway in Gatthaghar, Bhaktapur, providing 24/7 emergency trauma, ICU, and ambulance coordination."
-  }
+  },
+  ...NEPAL_77_DISTRICT_HOSPITALS
 ];
 
 export const NEPAL_MEDEVAC_BASES: MedevacBase[] = [
