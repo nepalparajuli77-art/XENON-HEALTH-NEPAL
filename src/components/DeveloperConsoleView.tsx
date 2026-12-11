@@ -123,6 +123,13 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   const [adminResetPinError, setAdminResetPinError] = useState('');
   const [isResettingDocPin, setIsResettingDocPin] = useState(false);
 
+  // Exclusive In-Console Admin Password Change State
+  const [adminCurrentPwd, setAdminCurrentPwd] = useState('');
+  const [adminNewPwd, setAdminNewPwd] = useState('');
+  const [adminConfirmPwd, setAdminConfirmPwd] = useState('');
+  const [updatingAdminPwd, setUpdatingAdminPwd] = useState(false);
+  const [adminPwdFeedback, setAdminPwdFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+
   // New Doctor Form State
   const [newDocName, setNewDocName] = useState('');
   const [newDocNmc, setNewDocNmc] = useState('');
@@ -272,6 +279,47 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
       setAdminResetPinError(err?.message || 'Network error resetting practitioner PIN.');
     } finally {
       setIsResettingDocPin(false);
+    }
+  };
+
+  const handleChangeAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminPwdFeedback(null);
+    const cur = adminCurrentPwd.trim();
+    const next = adminNewPwd.trim();
+    const conf = adminConfirmPwd.trim();
+    if (!cur || !next) {
+      setAdminPwdFeedback({ ok: false, msg: 'Enter both your current password and a new password.' });
+      return;
+    }
+    if (next.length < 8) {
+      setAdminPwdFeedback({ ok: false, msg: 'New administrator password must be at least 8 characters.' });
+      return;
+    }
+    if (next !== conf) {
+      setAdminPwdFeedback({ ok: false, msg: 'New password and confirmation do not match.' });
+      return;
+    }
+    setUpdatingAdminPwd(true);
+    try {
+      const res = await api.changeAdminPassword(cur, next);
+      if (res.success) {
+        setAdminCurrentPwd('');
+        setAdminNewPwd('');
+        setAdminConfirmPwd('');
+        setAdminPwdFeedback({
+          ok: true,
+          msg: 'Administrator password updated and persisted permanently across database & cache resets.'
+        });
+        showToast('Administrator password updated');
+        refreshSystemTelemetry();
+      } else {
+        setAdminPwdFeedback({ ok: false, msg: res.error || 'Failed to update administrator password.' });
+      }
+    } catch (err: any) {
+      setAdminPwdFeedback({ ok: false, msg: err?.message || 'Unable to update administrator password.' });
+    } finally {
+      setUpdatingAdminPwd(false);
     }
   };
 
@@ -1048,6 +1096,77 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Exclusive In-Console Administrator Password Management */}
+              <div className="p-5 rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <KeyRound className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Administrator Password Management
+                      </h3>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Changes can only be made inside this console and are persisted permanently across cache or database resets.
+                    </p>
+                  </div>
+                </div>
+
+                {adminPwdFeedback && (
+                  <div
+                    className={`p-3 rounded-lg border text-xs flex items-start gap-2 ${
+                      adminPwdFeedback.ok
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300'
+                    }`}
+                  >
+                    {adminPwdFeedback.ok ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                    <span>{adminPwdFeedback.msg}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleChangeAdminPassword} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+                  <input
+                    type="password"
+                    required
+                    value={adminCurrentPwd}
+                    onChange={(e) => setAdminCurrentPwd(e.target.value)}
+                    placeholder="Current password"
+                    className="h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={adminNewPwd}
+                    onChange={(e) => setAdminNewPwd(e.target.value)}
+                    placeholder="New password (min 8 chars)"
+                    className="h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={adminConfirmPwd}
+                    onChange={(e) => setAdminConfirmPwd(e.target.value)}
+                    placeholder="Confirm new password"
+                    className="h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                  />
+                  <button
+                    type="submit"
+                    disabled={updatingAdminPwd}
+                    className="h-10 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{updatingAdminPwd ? 'Updating...' : 'Update Password'}</span>
+                  </button>
+                </form>
               </div>
 
               <div className="overflow-x-auto rounded-xl bg-white dark:bg-[#0D1422] border border-slate-200 dark:border-slate-800">

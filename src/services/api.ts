@@ -289,6 +289,29 @@ class ApiService {
     }
   }
 
+  async changeAdminPassword(
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; updatedAt?: string; error?: string }> {
+    if (!this.getAuthToken()) {
+      return { success: false, error: 'Administrator session required.' };
+    }
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/auth/admin-change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        return { success: true, updatedAt: data.updatedAt };
+      }
+      return { success: false, error: data.error || 'Failed to update administrator password.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Unable to reach password update service.' };
+    }
+  }
+
   async loginWithGoogle(idToken: string): Promise<AuthResponse> {
     try {
       const res = await fetch(`${this.baseUrl}/auth/google`, {

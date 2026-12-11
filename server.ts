@@ -570,6 +570,74 @@ export interface DatabaseSchema {
 
 const DB_FILE = path.join(process.cwd(), 'data', 'server-db.json');
 const HOSPITALS_SEED_FILE = path.join(process.cwd(), 'data', 'hospitals-seed.json');
+const ADMIN_AUTH_FILE = path.join(process.cwd(), 'data', 'admin-auth.json');
+
+interface AdminAuthRecord {
+  username: string;
+  password_hash: string;
+  password_salt: string;
+  algorithm?: string;
+  updated_at?: string;
+}
+
+function loadAdminAuthRecord(): AdminAuthRecord | null {
+  try {
+    if (fs.existsSync(ADMIN_AUTH_FILE)) {
+      const raw = fs.readFileSync(ADMIN_AUTH_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.password_hash === 'string' && typeof parsed.password_salt === 'string') {
+        return parsed;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function saveAdminAuthRecord(hash: string, salt: string): void {
+  try {
+    const dir = path.dirname(ADMIN_AUTH_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const payload: AdminAuthRecord = {
+      username: 'developer',
+      password_hash: hash,
+      password_salt: salt,
+      algorithm: 'pbkdf2-sha512-10000',
+      updated_at: new Date().toISOString()
+    };
+    const tmpFile = `${ADMIN_AUTH_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, ADMIN_AUTH_FILE);
+  } catch (err) {
+    console.error('Failed to persist admin-auth.json:', err);
+  }
+}
+
+function ensureDeveloperCredentialsOnUsers(usersList: ServerUser[]): ServerUser[] {
+  const list = Array.isArray(usersList) && usersList.length > 0
+    ? usersList.map((u) => ({ ...u }))
+    : INITIAL_SERVER_USERS.map((u) => ({ ...u }));
+
+  let dev = list.find((u) => u.username === 'developer' || u.role === 'developer');
+  if (!dev) {
+    dev = { ...INITIAL_SERVER_USERS[1] };
+    list.push(dev);
+  }
+
+  const persisted = loadAdminAuthRecord();
+  if (!dev.password_hash && persisted) {
+    dev.password_hash = persisted.password_hash;
+    dev.password_salt = persisted.password_salt;
+    if (persisted.updated_at) {
+      dev.updated_at = persisted.updated_at;
+    }
+  } else if (dev.password_hash && dev.password_salt && !persisted) {
+    saveAdminAuthRecord(dev.password_hash, dev.password_salt);
+  }
+
+  return list;
+}
 
 function getSeedHospitals(): any[] {
   try {
@@ -730,7 +798,7 @@ function loadDatabase(): DatabaseSchema {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw);
       return {
-        users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : INITIAL_SERVER_USERS,
+        users: ensureDeveloperCredentialsOnUsers(parsed.users),
         doctors: Array.isArray(parsed.doctors) ? parsed.doctors : [],
         hospitals: mergeSeedHospitals(parsed.hospitals, seedHospitals),
         vitals: parsed.vitals && typeof parsed.vitals === 'object' ? parsed.vitals : {},
@@ -758,7 +826,7 @@ function loadDatabase(): DatabaseSchema {
     console.warn('Could not read existing server database, initializing default schema', err);
   }
   return {
-    users: INITIAL_SERVER_USERS,
+    users: ensureDeveloperCredentialsOnUsers(INITIAL_SERVER_USERS),
     doctors: [],
     hospitals: seedHospitals,
     vitals: {},
@@ -1023,11 +1091,12 @@ async function verifyFirebaseGoogleIdToken(idToken: string): Promise<{
 // AUTH & USER APIS WITH SIGNED BEARER SESSIONS & RBAC
 // ----------------------------------------------------------------------------
 
-// First-Run Developer Status Check
+// Administrator Configuration Status Check
 app.get('/api/auth/admin-status', (req, res) => {
   const devUserRecord = serverDb.users.find((u) => u.username === 'developer') || INITIAL_SERVER_USERS[1];
+  const persisted = loadAdminAuthRecord();
   const envPasscode = (process.env.DEVELOPER_PASSCODE || '').trim();
-  const hasPasswordHash = Boolean(devUserRecord?.password_hash);
+  const hasPasswordHash = Boolean(devUserRecord?.password_hash || persisted?.password_hash);
   res.json({
     success: true,
     configured: Boolean(envPasscode) || hasPasswordHash,
@@ -1036,7 +1105,7 @@ app.get('/api/auth/admin-status', (req, res) => {
   });
 });
 
-// Strict Per-Entry Admin Password Verification Gate (Required each time entering Admin Console)
+// Strict Per-Entry Admin Password Verification Gate (Password required on every entry; never resets from public gate)
 app.post('/api/auth/admin-unlock', rateLimitMiddleware(20, 60000), (req, res) => {
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
@@ -1046,18 +1115,23 @@ app.post('/api/auth/admin-unlock', rateLimitMiddleware(20, 60000), (req, res) =>
   if (!devUser) {
     devUser = { ...INITIAL_SERVER_USERS[1] };
     serverDb.users.push(devUser);
-    saveDatabase(serverDb);
   }
+  if (!devUser.password_hash) {
+    const persisted = loadAdminAuthRecord();
+    if (persisted) {
+      devUser.password_hash = persisted.password_hash;
+      devUser.password_salt = persisted.password_salt;
+      devUser.updated_at = persisted.updated_at;
+    }
+  }
+  saveDatabase(serverDb);
 
   const envPasscode = (process.env.DEVELOPER_PASSCODE || '').trim();
   const hasConfiguredCredential = Boolean(envPasscode) || Boolean(devUser.password_hash);
   if (!hasConfiguredCredential) {
     return res.status(401).json({
       success: false,
-      error: `Gmail OTP verification via ${ADMIN_RECOVERY_EMAIL} is required to set or rewrite the administrator password.`,
-      requiresAdminClaim: true,
-      requiresOtpRewrite: true,
-      contactEmail: ADMIN_RECOVERY_EMAIL
+      error: 'Administrator credentials are unavailable.'
     });
   }
 
@@ -1113,131 +1187,120 @@ app.post('/api/auth/admin-unlock', rateLimitMiddleware(20, 60000), (req, res) =>
   });
 });
 
-// Dedicated Admin Password Recovery OTP Request (Always dispatches strictly to ADMIN_RECOVERY_EMAIL)
-app.post('/api/auth/admin-request-reset', rateLimitMiddleware(8, 60000), async (req, res) => {
+// Blocked: Administrator passwords cannot be reset from the public gate
+app.post('/api/auth/admin-request-reset', rateLimitMiddleware(8, 60000), (req, res) => {
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
-
-  let devUser = serverDb.users.find((u) => u.username === 'developer');
-  if (!devUser) {
-    devUser = { ...INITIAL_SERVER_USERS[1] };
-    serverDb.users.push(devUser);
-    saveDatabase(serverDb);
-  }
-
-  const otp = crypto.randomInt(100000, 999999).toString();
-  const { hash, salt } = hashPassword(otp);
-  passwordResetStore.set('admin:developer', {
-    otpHash: hash,
-    salt,
-    userId: devUser.id,
-    username: 'developer',
-    expiresAt: Date.now() + 10 * 60 * 1000,
-    attempts: 0
-  });
-
-  const dispatchResult = await dispatchSystemEmail({
-    to: ADMIN_RECOVERY_EMAIL,
-    subject: 'XENON HEALTH Administrator Recovery Code',
-    html: buildOtpRecoveryEmailHtml({ fullName: 'System Administrator', otp }),
-    category: 'recovery_otp',
-    onLog: recordEmailDispatchLog
-  });
-
-  if (!dispatchResult.dispatched) {
-    return res.status(503).json({
-      success: false,
-      contactEmail: ADMIN_RECOVERY_EMAIL,
-      sender: dispatchResult.sender,
-      status: dispatchResult.status,
-      error: `To reset the administrator password, contact ${ADMIN_RECOVERY_EMAIL} (outbound delivery via ${dispatchResult.sender} requires SMTP_PASS).`
-    });
-  }
-
   logSecurityEvent(
     ip,
-    'PASSWORD_RESET',
+    'TAMPER_ALERT',
     'developer',
-    'info',
-    `Administrator recovery OTP dispatched from ${dispatchResult.sender} to ${ADMIN_RECOVERY_EMAIL}.`
+    'warning',
+    'Blocked unauthenticated /api/auth/admin-request-reset attempt from public gate.'
   );
-  return res.json({
-    success: true,
-    sentTo: ADMIN_RECOVERY_EMAIL,
-    contactEmail: ADMIN_RECOVERY_EMAIL,
-    sender: dispatchResult.sender,
-    message: `6-digit recovery code sent from ${dispatchResult.sender} to ${ADMIN_RECOVERY_EMAIL}.`
+  return res.status(403).json({
+    success: false,
+    error: 'Administrator password resets are disabled from the lock gate. Sign in to the System Console to update credentials.'
   });
 });
 
-// Dedicated Admin Password Reset Confirmation via Verified OTP
 app.post('/api/auth/admin-reset-password', rateLimitMiddleware(10, 60000), (req, res) => {
-  const { otp, newPassword } = req.body || {};
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+  logSecurityEvent(
+    ip,
+    'TAMPER_ALERT',
+    'developer',
+    'warning',
+    'Blocked unauthenticated /api/auth/admin-reset-password attempt from public gate.'
+  );
+  return res.status(403).json({
+    success: false,
+    error: 'Administrator password resets are disabled from the lock gate. Sign in to the System Console to update credentials.'
+  });
+});
 
-  if (!otp || !newPassword || String(newPassword).trim().length < 8) {
+// Exclusive Authenticated In-Console Administrator Password Change (Persists across DB/cache resets via admin-auth.json)
+app.post('/api/auth/admin-change-password', requireAuth, requireRoles(['developer']), rateLimitMiddleware(10, 60000), async (req: AuthenticatedRequest, res) => {
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+  const currentPassword = String(req.body?.currentPassword || '').trim();
+  const newPassword = String(req.body?.newPassword || '').trim();
+
+  if (!currentPassword || !newPassword) {
     return res.status(400).json({
       success: false,
-      error: 'A 6-digit verification code and new password (minimum 8 characters) are required.'
+      error: 'Both current password and new password are required.'
     });
   }
 
-  const pending = passwordResetStore.get('admin:developer');
-  if (!pending || Date.now() > pending.expiresAt) {
-    passwordResetStore.delete('admin:developer');
-    return res.status(401).json({
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return res.status(400).json({
       success: false,
-      error: 'Verification code is missing or expired. Request a new code first.'
+      error: 'New administrator password must be 8 to 128 characters.'
     });
   }
-
-  pending.attempts += 1;
-  if (pending.attempts > 5) {
-    passwordResetStore.delete('admin:developer');
-    return res.status(429).json({
-      success: false,
-      error: 'Too many invalid verification attempts. Please request a fresh code.'
-    });
-  }
-
-  if (!verifyPassword(String(otp).trim(), pending.otpHash, pending.salt)) {
-    return res.status(401).json({
-      success: false,
-      error: 'Invalid verification code.'
-    });
-  }
-
-  passwordResetStore.delete('admin:developer');
 
   let devUser = serverDb.users.find((u) => u.username === 'developer');
   if (!devUser) {
     devUser = { ...INITIAL_SERVER_USERS[1] };
     serverDb.users.push(devUser);
   }
+  if (!devUser.password_hash) {
+    const persisted = loadAdminAuthRecord();
+    if (persisted) {
+      devUser.password_hash = persisted.password_hash;
+      devUser.password_salt = persisted.password_salt;
+    }
+  }
 
-  const { hash, salt } = hashPassword(String(newPassword).trim());
+  const envPasscode = (process.env.DEVELOPER_PASSCODE || '').trim();
+  const envMatches = envPasscode ? timingSafeSecretCompare(currentPassword, envPasscode) : false;
+  const hashMatches =
+    devUser.password_hash && devUser.password_salt
+      ? verifyPassword(currentPassword, devUser.password_hash, devUser.password_salt)
+      : false;
+
+  if (!envMatches && !hashMatches) {
+    logSecurityEvent(ip, 'TAMPER_ALERT', 'developer', 'warning', 'Rejected in-console admin password change with incorrect current password.');
+    return res.status(401).json({
+      success: false,
+      error: 'Current administrator password is incorrect.'
+    });
+  }
+
+  const { hash, salt } = hashPassword(newPassword);
   devUser.password_hash = hash;
   devUser.password_salt = salt;
   delete devUser.password;
   devUser.updated_at = new Date().toISOString();
   devUser.integrity_seal = generateIntegritySeal(devUser);
+  saveAdminAuthRecord(hash, salt);
   saveDatabase(serverDb);
   clearFailedLogin('developer', ip);
 
-  logSecurityEvent(ip, 'PASSWORD_RESET', 'developer', 'info', 'Administrator password updated via Gmail OTP verification.');
+  logSecurityEvent(ip, 'PASSWORD_RESET', 'developer', 'info', 'Administrator password updated cleanly from inside authenticated System Console.');
 
-  const { token, expiresAt } = issueSessionToken({
-    userId: devUser.id,
-    username: devUser.username,
-    role: 'developer'
+  const alertDispatch = await dispatchSystemEmail({
+    to: ADMIN_RECOVERY_EMAIL,
+    subject: 'XENON HEALTH Administrator Password Updated',
+    html: buildSecurityAlertEmailHtml({
+      fullName: 'System Administrator',
+      actionType: 'login',
+      timestampIso: devUser.updated_at
+    }),
+    category: 'security_alert',
+    onLog: recordEmailDispatchLog
   });
 
   return res.json({
     success: true,
-    user: sanitizePublicUser(devUser),
-    token,
-    expiresAt
+    updatedAt: devUser.updated_at,
+    emailNotification: {
+      sender: alertDispatch.sender,
+      dispatched: alertDispatch.dispatched,
+      status: alertDispatch.status
+    }
   });
 });
 
@@ -1341,7 +1404,7 @@ app.post('/api/auth/google', rateLimitMiddleware(30, 60000), async (req, res) =>
   });
 });
 
-// Disabled open first-run admin claiming: require verified Gmail OTP via /api/auth/admin-request-reset + /api/auth/admin-reset-password
+// Disabled: Administrator password cannot be initialized or overwritten from the public gate
 app.post('/api/auth/claim-admin', rateLimitMiddleware(15, 60000), (req, res) => {
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
@@ -1350,13 +1413,11 @@ app.post('/api/auth/claim-admin', rateLimitMiddleware(15, 60000), (req, res) => 
     'TAMPER_ALERT',
     'developer',
     'warning',
-    'Blocked unverified /api/auth/claim-admin attempt; Gmail OTP verification required.'
+    'Blocked /api/auth/claim-admin attempt; administrator password changes are restricted to the authenticated System Console.'
   );
   return res.status(403).json({
     success: false,
-    requiresOtpRewrite: true,
-    contactEmail: ADMIN_RECOVERY_EMAIL,
-    error: `Gmail OTP verification via ${ADMIN_RECOVERY_EMAIL} is required before saving an administrator password.`
+    error: 'Administrator password setup is locked. Sign in with your configured administrator password.'
   });
 });
 

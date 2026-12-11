@@ -1,0 +1,7 @@
+{
+  "username": "developer",
+  "password_hash": "340ce9752dd6dc28b616ed456604132b7052e0aeeba0719cadded290da9459be39e671ac3248ef190a6fa4532d721aca09f9148418ecd78b23b296b735928db8",
+  "password_salt": "88a166e7c5e52bda612fe00c5a90692c",
+  "algorithm": "pbkdf2-sha512-10000",
+  "updated_at": "2026-12-11T03:01:04.468Z"
+}
