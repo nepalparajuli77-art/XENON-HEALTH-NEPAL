@@ -104,6 +104,7 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
 }) => {
   const [initializing, setInitializing] = useState(true);
   const [needsOwnerBootstrap, setNeedsOwnerBootstrap] = useState(false);
+  const [authStatusError, setAuthStatusError] = useState<string | null>(null);
   const [session, setSession] = useState<CmsSessionSnapshot | null>(null);
   const [activeTab, setActiveTab] = useState<CmsNavTab>('review');
   const [queueCount, setQueueCount] = useState<number>(0);
@@ -137,6 +138,7 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
 
   const loadInitialAuth = useCallback(async () => {
     setInitializing(true);
+    setAuthStatusError(null);
     try {
       const sess = await cmsApi.getSession();
       cmsApi.setCsrfToken(sess.csrfToken);
@@ -147,7 +149,9 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
       try {
         const status = await cmsApi.getAuthStatus();
         setNeedsOwnerBootstrap(Boolean(status.needsOwnerBootstrap));
-      } catch {}
+      } catch (statusErr: any) {
+        setAuthStatusError(statusErr?.message || 'Unable to verify admin gate status.');
+      }
       setSession(null);
     } finally {
       setInitializing(false);
@@ -256,6 +260,8 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
     return (
       <CmsSignIn
         needsOwnerBootstrap={needsOwnerBootstrap}
+        statusError={authStatusError}
+        onRetryStatus={loadInitialAuth}
         onAuthenticated={(snapshot) => {
           cmsApi.setCsrfToken(snapshot.csrfToken);
           setSession(snapshot);

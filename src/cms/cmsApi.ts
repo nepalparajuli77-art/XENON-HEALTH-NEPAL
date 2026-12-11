@@ -195,6 +195,7 @@ class CmsApiClient {
       success: boolean;
       step: 'totp_setup' | 'totp_verify';
       needsTotpSetup: boolean;
+      staffEmail?: string;
       otpauthUrl?: string;
       manualSecret?: string;
     }>('/auth/login', {

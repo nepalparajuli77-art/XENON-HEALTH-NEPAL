@@ -1129,9 +1129,9 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
               style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
             />
             <input
-              type="email"
+              type="text"
               required
-              placeholder="Staff email"
+              placeholder="User ID or email"
               value={inviteForm.email}
               onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
               className="min-h-[40px] px-3 rounded-lg border text-sm"

@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
-import { INITIAL_DOCTORS, INITIAL_EMERGENCY_CONTACTS } from './src/data/mockData';
+import { INITIAL_DOCTORS, INITIAL_EMERGENCY_CONTACTS, INITIAL_HOSPITALS } from './src/data/mockData';
 import {
   buildSitemapEntries,
   buildSitemapInspectionPayload,
@@ -666,10 +666,11 @@ function getSeedHospitals(): any[] {
   try {
     if (fs.existsSync(HOSPITALS_SEED_FILE)) {
       const raw = fs.readFileSync(HOSPITALS_SEED_FILE, 'utf-8');
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
   } catch {}
-  return [];
+  return INITIAL_HOSPITALS.map((h) => ({ ...h }));
 }
 
 // Cryptographic Password Hashing (Legacy PBKDF2 sync fallback for boot upgrade; new hashes use async scrypt)

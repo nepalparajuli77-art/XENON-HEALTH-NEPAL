@@ -69,17 +69,43 @@ export interface CmsRouterDeps {
 }
 
 const VALID_ROLES = ['owner', 'clinical_reviewer', 'content_editor', 'support', 'auditor'] as const;
+const STAFF_IDENTIFIER_REGEX = /^[A-Za-z0-9][A-Za-z0-9._@-]{2,159}$/;
 
-const loginSchema = z.object({
-  email: z.string().trim().min(3).max(160),
-  password: z.string().min(1).max(128)
-});
+function timingSafeTextEqual(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a).digest();
+  const digestB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
 
-const bootstrapSchema = z.object({
-  email: z.string().trim().email().max(160),
-  fullName: z.string().trim().min(2).max(120),
-  password: z.string().min(10, 'Owner password must be at least 10 characters').max(128)
-});
+function getEnvAdminCredentials(): { userId: string; password: string } | null {
+  const userId = (process.env.CMS_ADMIN_USER_ID || '').trim();
+  const password = (process.env.CMS_ADMIN_PASSWORD || '').trim();
+  if (STAFF_IDENTIFIER_REGEX.test(userId) && password.length >= 10) {
+    return { userId, password };
+  }
+  return null;
+}
+
+const loginSchema = z
+  .object({
+    userId: z.string().trim().min(3).max(160).optional(),
+    email: z.string().trim().min(3).max(160).optional(),
+    password: z.string().min(1).max(128)
+  })
+  .refine((v) => Boolean((v.userId && v.userId.length >= 3) || (v.email && v.email.length >= 3)), {
+    message: 'User ID and password are required.'
+  });
+
+const bootstrapSchema = z
+  .object({
+    userId: z.string().trim().regex(STAFF_IDENTIFIER_REGEX, 'User ID must be 3–64 characters (letters, numbers, _, ., -, @)').max(64).optional(),
+    email: z.string().trim().regex(STAFF_IDENTIFIER_REGEX, 'User ID must be 3–64 characters (letters, numbers, _, ., -, @)').max(160).optional(),
+    fullName: z.string().trim().min(2).max(120),
+    password: z.string().min(10, 'Owner password must be at least 10 characters').max(128)
+  })
+  .refine((v) => Boolean(v.userId || v.email), {
+    message: 'User ID is required.'
+  });
 
 const totpVerifySchema = z.object({
   code: z.string().trim().min(6).max(32)
@@ -116,13 +142,18 @@ const doctorVerifySchema = z.object({
   nmcNumber: z.string().trim().max(40).optional()
 });
 
-const staffInviteSchema = z.object({
-  email: z.string().trim().email().max(160),
-  fullName: z.string().trim().min(2).max(120),
-  role: z.enum(VALID_ROLES),
-  temporaryPassword: z.string().min(10, 'Temporary password must be at least 10 characters').max(128),
-  reason: z.string().trim().min(4).max(300)
-});
+const staffInviteSchema = z
+  .object({
+    userId: z.string().trim().regex(STAFF_IDENTIFIER_REGEX, 'User ID must be 3–64 characters (letters, numbers, _, ., -, @)').max(64).optional(),
+    email: z.string().trim().regex(STAFF_IDENTIFIER_REGEX, 'User ID must be 3–64 characters (letters, numbers, _, ., -, @)').max(160).optional(),
+    fullName: z.string().trim().min(2).max(120),
+    role: z.enum(VALID_ROLES),
+    temporaryPassword: z.string().min(10, 'Temporary password must be at least 10 characters').max(128),
+    reason: z.string().trim().min(4).max(300)
+  })
+  .refine((v) => Boolean(v.userId || v.email), {
+    message: 'Staff User ID is required.'
+  });
 
 const staffRoleSchema = z.object({
   role: z.enum(VALID_ROLES),
@@ -337,29 +368,31 @@ export function createCmsRouter(deps: CmsRouterDeps) {
   // Enforce Origin + X-XH-CSRF on all mutating routes under /api/cms/* (except GET /content)
   router.use(requireCmsCsrfAndOrigin);
 
-  // Auth status (minimum metadata only — never exposes emails or secrets)
+  // Auth status (minimum metadata only — never exposes User IDs or secrets)
   router.get('/auth/status', (_req, res) => {
     bootstrapLegacyOwnerIfNeeded(deps);
+    const envAdmin = getEnvAdminCredentials();
     const db = deps.getDb();
     ensureCmsCollections(db);
     const activeOwners = db.cmsStaff.filter((s: CmsStaffMember) => s.role === 'owner' && s.status === 'active');
     return res.json({
       success: true,
-      needsOwnerBootstrap: activeOwners.length === 0,
+      needsOwnerBootstrap: !envAdmin && activeOwners.length === 0,
       mfaRequired: true
     });
   });
 
-  // One-time Owner Bootstrap (permanently locked once an owner exists)
+  // One-time Owner Bootstrap (permanently locked once an owner exists or env secret is set)
   router.post('/auth/bootstrap', async (req: Request, res: Response) => {
     bootstrapLegacyOwnerIfNeeded(deps);
+    const envAdmin = getEnvAdminCredentials();
     const db = deps.getDb();
     ensureCmsCollections(db);
-    const hasOwner = db.cmsStaff.some((s: CmsStaffMember) => s.role === 'owner' && s.status === 'active');
+    const hasOwner = Boolean(envAdmin) || db.cmsStaff.some((s: CmsStaffMember) => s.role === 'owner' && s.status === 'active');
     if (hasOwner) {
       return res.status(403).json({
         success: false,
-        error: 'Owner account is already initialized. Sign in with your email, password, and 2FA code.'
+        error: 'Owner account is already initialized. Sign in with your User ID, password, and 2FA code.'
       });
     }
 
@@ -371,12 +404,14 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       });
     }
 
-    const { email, fullName, password } = parsed.data;
+    const rawIdentifier = (parsed.data.userId || parsed.data.email || '').trim();
+    const cleanId = rawIdentifier.toLowerCase();
+    const { fullName, password } = parsed.data;
     const passwordHash = await hashPasswordScrypt(password);
-    const totp = generateTotpSetup(email.toLowerCase());
+    const totp = generateTotpSetup(cleanId);
     const owner: CmsStaffMember = {
       id: `staff_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
-      email: email.toLowerCase(),
+      email: cleanId,
       fullName,
       role: 'owner',
       passwordHash,
@@ -405,21 +440,23 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       success: true,
       step: 'totp_setup',
       needsTotpSetup: true,
+      staffEmail: owner.email,
       otpauthUrl: totp.otpauthUrl,
       manualSecret: totp.secret
     });
   });
 
-  // Step 1: Email + Password Verification (Always requires Step 2 TOTP)
+  // Step 1: User ID + Password Verification (Always requires Step 2 TOTP)
   router.post('/auth/login', async (req: Request, res: Response) => {
     bootstrapLegacyOwnerIfNeeded(deps);
     const ip = getClientIp(req);
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ success: false, error: 'Email and password are required.' });
+      return res.status(400).json({ success: false, error: 'User ID and password are required.' });
     }
 
-    const cleanIdentifier = parsed.data.email.trim().toLowerCase();
+    const rawIdentifier = (parsed.data.userId || parsed.data.email || '').trim();
+    const cleanIdentifier = rawIdentifier.toLowerCase();
     const lockout = deps.checkLockout(`cms:${cleanIdentifier}`, ip);
     if (lockout.locked) {
       return res.status(429).json({
@@ -433,11 +470,78 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     const db = deps.getDb();
     ensureCmsCollections(db);
 
+    const envAdmin = getEnvAdminCredentials();
+    if (envAdmin && timingSafeTextEqual(cleanIdentifier, envAdmin.userId.toLowerCase())) {
+      if (!timingSafeTextEqual(parsed.data.password, envAdmin.password)) {
+        const attempt = deps.recordLoginFailure(`cms:${cleanIdentifier}`, ip);
+        return res.status(401).json({
+          success: false,
+          error: attempt.locked
+            ? `Sign-in locked for ${attempt.remainingSec}s due to repeated failures.`
+            : `Invalid credentials. ${attempt.attemptsLeft} attempts remaining.`,
+          attemptsLeft: attempt.attemptsLeft
+        });
+      }
+
+      deps.clearLoginFailure(`cms:${cleanIdentifier}`, ip);
+
+      let staff: CmsStaffMember | undefined = db.cmsStaff.find(
+        (s: CmsStaffMember) => s.email.toLowerCase() === cleanIdentifier && s.status === 'active'
+      ) || db.cmsStaff.find((s: CmsStaffMember) => s.role === 'owner' && s.status === 'active');
+
+      if (!staff) {
+        staff = {
+          id: 'staff_owner_env',
+          email: envAdmin.userId.toLowerCase(),
+          fullName: 'Workspace Owner',
+          role: 'owner',
+          passwordHash: await hashPasswordScrypt(envAdmin.password),
+          totpEnabled: false,
+          status: 'active',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        db.cmsStaff.push(staff);
+        deps.saveDb(db);
+      } else if (staff.email.toLowerCase() !== cleanIdentifier) {
+        staff.email = envAdmin.userId.toLowerCase();
+        staff.updatedAt = new Date().toISOString();
+        deps.saveDb(db);
+      }
+
+      if (!staff.totpEnabled || !staff.totpSecretEncrypted) {
+        const totp = generateTotpSetup(staff.email);
+        createPreAuthChallenge(req, res, staff, totp.encryptedSecret);
+        return res.json({
+          success: true,
+          step: 'totp_setup',
+          needsTotpSetup: true,
+          staffEmail: staff.email,
+          otpauthUrl: totp.otpauthUrl,
+          manualSecret: totp.secret
+        });
+      }
+
+      createPreAuthChallenge(req, res, staff);
+      return res.json({
+        success: true,
+        step: 'totp_verify',
+        needsTotpSetup: false
+      });
+    }
+
     let staff: CmsStaffMember | undefined = db.cmsStaff.find(
       (s: CmsStaffMember) => s.email.toLowerCase() === cleanIdentifier
     );
-    // Allow legacy owner alias ONLY during first login if single migrated owner exists
-    if (!staff && (cleanIdentifier === 'owner' || cleanIdentifier === 'admin') && db.cmsStaff.length === 1 && db.cmsStaff[0].role === 'owner') {
+    // Allow legacy owner alias during initial migration when only the single owner exists
+    const isSingleOwner = db.cmsStaff.length === 1 && db.cmsStaff[0].role === 'owner';
+    const allowLegacyDevAlias =
+      isSingleOwner && (!db.cmsStaff[0].totpEnabled || Boolean(db.cmsStaff[0].legacySalt));
+    if (
+      !staff &&
+      isSingleOwner &&
+      (cleanIdentifier === 'owner' || cleanIdentifier === 'admin' || (cleanIdentifier === 'developer' && allowLegacyDevAlias))
+    ) {
       staff = db.cmsStaff[0];
     }
 
@@ -480,6 +584,7 @@ export function createCmsRouter(deps: CmsRouterDeps) {
         success: true,
         step: 'totp_setup',
         needsTotpSetup: true,
+        staffEmail: staff.email,
         otpauthUrl: totp.otpauthUrl,
         manualSecret: totp.secret
       });
@@ -641,7 +746,15 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       return res.status(401).json({ success: false, error: 'Staff record unavailable.' });
     }
 
-    const pwCheck = await verifyStoredPassword(parsed.data.password, staff.passwordHash, staff.legacySalt);
+    const envAdmin = getEnvAdminCredentials();
+    const matchesEnvPassword =
+      Boolean(envAdmin) &&
+      staff.role === 'owner' &&
+      timingSafeTextEqual(staff.email.toLowerCase(), envAdmin!.userId.toLowerCase()) &&
+      timingSafeTextEqual(parsed.data.password, envAdmin!.password);
+    const pwCheck = matchesEnvPassword
+      ? { valid: true }
+      : await verifyStoredPassword(parsed.data.password, staff.passwordHash, staff.legacySalt);
     if (!pwCheck.valid || !verifyTotpCode(parsed.data.code, staff.totpSecretEncrypted)) {
       appendCmsAudit(deps, {
         actorId: staff.id,
@@ -1277,9 +1390,9 @@ export function createCmsRouter(deps: CmsRouterDeps) {
 
       const db = deps.getDb();
       ensureCmsCollections(db);
-      const email = parsed.data.email.toLowerCase();
+      const email = (parsed.data.userId || parsed.data.email || '').trim().toLowerCase();
       if (db.cmsStaff.some((s: CmsStaffMember) => s.email.toLowerCase() === email)) {
-        return res.status(409).json({ success: false, error: 'A staff account with this email already exists.' });
+        return res.status(409).json({ success: false, error: 'A staff account with this User ID already exists.' });
       }
 
       const passwordHash = await hashPasswordScrypt(parsed.data.temporaryPassword);
@@ -1518,12 +1631,14 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       });
       deps.logSecurityEvent(getClientIp(req), 'TAMPER_ALERT', req.cmsSession!.email, 'critical', `PHI break-glass triggered for ${patient.id}: ${parsed.data.reason}`);
 
-      // Notify all owner addresses
+      // Notify owner email addresses (skip non-email User IDs)
       const ownerRecipients = Array.from(
-        new Set([
-          ...activeOwners.map((o: CmsStaffMember) => o.email),
-          deps.getAdminRecoveryEmail()
-        ].filter(Boolean))
+        new Set(
+          [
+            ...activeOwners.map((o: CmsStaffMember) => o.email),
+            deps.getAdminRecoveryEmail()
+          ].filter((addr) => typeof addr === 'string' && addr.includes('@'))
+        )
       );
       for (const to of ownerRecipients) {
         await deps.dispatchSystemEmail({

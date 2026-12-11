@@ -12,6 +12,8 @@ import { cmsApi, type CmsSessionSnapshot } from './cmsApi';
 
 interface CmsSignInProps {
   needsOwnerBootstrap: boolean;
+  statusError?: string | null;
+  onRetryStatus?: () => void;
   onAuthenticated: (snapshot: CmsSessionSnapshot) => void;
   onExitToPublic: () => void;
 }
@@ -20,6 +22,8 @@ type AuthStep = 'credentials' | 'bootstrap' | 'totp' | 'recovery_backup';
 
 export const CmsSignIn: React.FC<CmsSignInProps> = ({
   needsOwnerBootstrap,
+  statusError,
+  onRetryStatus,
   onAuthenticated,
   onExitToPublic
 }) => {
@@ -30,6 +34,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [needsTotpSetup, setNeedsTotpSetup] = useState(false);
+  const [verifiedEmail, setVerifiedEmail] = useState('');
   const [otpauthUrl, setOtpauthUrl] = useState('');
   const [manualSecret, setManualSecret] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -72,8 +77,9 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
   const handleBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!email.includes('@') || fullName.trim().length < 2) {
-      setError('Enter your name and staff email address.');
+    const cleanId = email.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,63}$/.test(cleanId) || fullName.trim().length < 2) {
+      setError('Enter your full name and a User ID (3–64 characters).');
       return;
     }
     if (password.length < 10) {
@@ -87,13 +93,14 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
     setBusy(true);
     try {
       const res = await cmsApi.bootstrapOwner({
-        email: email.trim(),
+        email: cleanId,
         fullName: fullName.trim(),
         password
       });
       setPassword('');
       setConfirmPassword('');
       setNeedsTotpSetup(true);
+      setVerifiedEmail(cleanId.toLowerCase());
       setOtpauthUrl(res.otpauthUrl);
       setManualSecret(res.manualSecret);
       setStep('totp');
@@ -108,7 +115,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
     e.preventDefault();
     setError('');
     if (!email.trim() || !password) {
-      setError('Enter your staff email and password.');
+      setError('Enter your User ID and password.');
       return;
     }
     setBusy(true);
@@ -116,6 +123,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
       const res = await cmsApi.login(email.trim(), password);
       setPassword('');
       setNeedsTotpSetup(Boolean(res.needsTotpSetup));
+      setVerifiedEmail(res.staffEmail || email.trim().toLowerCase());
       setOtpauthUrl(res.otpauthUrl || '');
       setManualSecret(res.manualSecret || '');
       setTotpCode('');
@@ -223,6 +231,21 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
             borderColor: 'var(--cms-line)'
           }}
         >
+          {statusError && (
+            <div className="mb-4 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+              <span>{statusError}</span>
+              {onRetryStatus && (
+                <button
+                  type="button"
+                  onClick={onRetryStatus}
+                  className="px-2.5 py-1 rounded border border-amber-500/40 font-semibold shrink-0 cursor-pointer"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+
           {step === 'bootstrap' && (
             <form onSubmit={handleBootstrap} className="space-y-4">
               <div>
@@ -230,7 +253,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   Initialize owner account
                 </h1>
                 <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
-                  Create the first named workspace owner. You will enroll an authenticator app on the next step.
+                  Claim the workspace owner account with a User ID and password. You will enroll an authenticator app next.
                 </p>
               </div>
 
@@ -243,7 +266,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Dr. Bikram Adhikari"
+                  placeholder="Workspace Owner"
                   className="w-full min-h-[42px] px-3 rounded-lg border text-base focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
                   style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
                 />
@@ -251,15 +274,15 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
 
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--cms-ink-muted)' }}>
-                  Staff email
+                  User ID
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   required
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="owner@xenonhealth.org.np"
+                  placeholder="Choose a User ID"
                   className="w-full min-h-[42px] px-3 rounded-lg border text-base focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
                   style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
                 />
@@ -321,13 +344,13 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   Staff sign-in
                 </h1>
                 <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
-                  Named staff accounts only. Two-factor authentication is required on every sign-in.
+                  Authorized accounts only. Two-factor authentication is required on every sign-in.
                 </p>
               </div>
 
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--cms-ink-muted)' }}>
-                  Staff email
+                  User ID
                 </label>
                 <input
                   type="text"
@@ -335,7 +358,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@xenonhealth.org.np"
+                  placeholder="Enter User ID"
                   className="w-full min-h-[42px] px-3 rounded-lg border text-base focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
                   style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
                 />
@@ -397,6 +420,11 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   className="p-4 rounded-xl border space-y-3"
                   style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
                 >
+                  {verifiedEmail && (
+                    <div className="text-xs text-center" style={{ color: 'var(--cms-ink-muted)' }}>
+                      Account ID: <span className="font-mono font-semibold" style={{ color: 'var(--cms-ink)' }}>{verifiedEmail}</span>
+                    </div>
+                  )}
                   {qrDataUrl && (
                     <div className="flex justify-center">
                       <img

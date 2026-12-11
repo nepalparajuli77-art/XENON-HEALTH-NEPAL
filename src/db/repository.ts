@@ -10,6 +10,7 @@ import {
 import { eq, desc } from 'drizzle-orm';
 import fs from 'node:fs';
 import path from 'node:path';
+import { INITIAL_HOSPITALS } from '../data/mockData';
 
 // Seed initial hospitals if database table is empty
 export async function seedHospitalsIfEmpty() {
@@ -17,31 +18,31 @@ export async function seedHospitalsIfEmpty() {
     const existing = await db.select({ id: hospitals.id }).from(hospitals).limit(1);
     if (existing.length === 0) {
       const seedFile = path.resolve(process.cwd(), 'data/hospitals-seed.json');
-      if (fs.existsSync(seedFile)) {
-        const seedData = JSON.parse(fs.readFileSync(seedFile, 'utf-8'));
-        for (const h of seedData) {
-          await db
-            .insert(hospitals)
-            .values({
-              id: h.id,
-              name: h.name,
-              district: h.district || 'Kathmandu',
-              province: h.province || 'Bagmati',
-              address: h.address || '',
-              phone: h.phone || '',
-              emergencyPhone: h.emergencyPhone || h.phone || '',
-              lat: String(h.lat || h.coordinates?.lat || '27.7'),
-              lng: String(h.lng || h.coordinates?.lng || '85.3'),
-              availableBeds: h.availableBeds || 12,
-              icuBeds: h.icuBeds || 3,
-              oxygenAvailable: h.oxygenAvailable ?? true,
-              bloodBank: h.bloodBank ?? true,
-              heliPad: h.heliPad ?? false,
-              verified: true,
-              services: h.services || ['Emergency', 'ICU', 'Telemedicine'],
-            })
-            .onConflictDoNothing();
-        }
+      const seedData = fs.existsSync(seedFile)
+        ? JSON.parse(fs.readFileSync(seedFile, 'utf-8'))
+        : INITIAL_HOSPITALS;
+      for (const h of seedData) {
+        await db
+          .insert(hospitals)
+          .values({
+            id: h.id,
+            name: h.name,
+            district: h.district || 'Kathmandu',
+            province: h.province || 'Bagmati',
+            address: h.address || '',
+            phone: h.phone || '',
+            emergencyPhone: h.emergencyPhone || h.phone || '',
+            lat: String(h.lat || (h as any).coordinates?.lat || '27.7'),
+            lng: String(h.lng || (h as any).coordinates?.lng || '85.3'),
+            availableBeds: (h as any).availableBeds || h.beds || 12,
+            icuBeds: (h as any).icuBeds || (h.icu ? 5 : 2),
+            oxygenAvailable: (h as any).oxygenAvailable ?? true,
+            bloodBank: (h as any).bloodBank ?? true,
+            heliPad: (h as any).heliPad ?? false,
+            verified: true,
+            services: (h as any).services || h.specialties || ['Emergency', 'ICU', 'Telemedicine'],
+          })
+          .onConflictDoNothing();
       }
     }
   } catch (err) {
