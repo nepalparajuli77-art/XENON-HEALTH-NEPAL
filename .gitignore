@@ -9,6 +9,10 @@ coverage/
 firebase-applet-config.json
 !firebase-applet-config.json.example
 data/server-db.json
+data/admin-auth.json
+data/*.tmp*
+logs/
+.aistudio/
 *.pem
 *.key
 *.cert

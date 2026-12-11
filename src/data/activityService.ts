@@ -48,9 +48,8 @@ export const INITIAL_ACTIVITY_LOGS: ActivityLog[] = [
     actorName: 'System Administrator',
     action: 'Security & Access Verified',
     category: 'security',
-    details: 'Verified NMC license records and set system recovery contact to nepal.parajuli.77@gmail.com.',
-    status: 'completed',
-    targetEmail: 'nepal.parajuli.77@gmail.com'
+    details: 'Verified NMC license records and confirmed system security policies.',
+    status: 'completed'
   }
 ];
 

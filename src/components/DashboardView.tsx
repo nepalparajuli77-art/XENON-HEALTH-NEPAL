@@ -34,7 +34,7 @@ import {
   Utensils,
   Pill
 } from 'lucide-react';
-import { Doctor, Hospital, Appointment, Prescription, Language, User, UserVitals } from '../types';
+import { Doctor, Hospital, Appointment, Prescription, Language, User, UserVitals, CmsHealthAdviceItem } from '../types';
 import { t } from '../data/mockData';
 import { MedicationReminderCard } from './MedicationReminderCard';
 import { PersonalHealthVault } from './PersonalHealthVault';
@@ -56,6 +56,7 @@ interface DashboardViewProps {
   onUpdateUser?: (updatedUser: User) => void;
   onUpdateAppointment?: (updatedApt: Appointment) => void;
   onConsultXenonAi?: (prompt: string) => void;
+  cmsAdvices?: CmsHealthAdviceItem[];
 }
 
 // Interactive & Animated Appointment Status Badge with pulse transitions
@@ -162,7 +163,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenAuth,
   onUpdateUser,
   onUpdateAppointment,
-  onConsultXenonAi
+  onConsultXenonAi,
+  cmsAdvices
 }) => {
   // Advice carousel index
   const [adviceIndex, setAdviceIndex] = useState(0);
@@ -207,8 +209,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setIsEditingProfile(false);
   };
 
-  // Curated Minimalist Nepal Health Advices
-  const healthAdvices = [
+  const defaultAdvices = [
     {
       id: 1,
       category: 'altitude',
@@ -261,11 +262,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   ];
 
+  const publishedCmsAdvices = (cmsAdvices || []).filter((a) => a.published !== false);
+  const categoryIcon = (cat: string) => {
+    if (cat === 'altitude') return <Compass className="w-7 h-7 text-teal-600 dark:text-teal-400" />;
+    if (cat === 'cardio') return <Heart className="w-7 h-7 text-rose-600 dark:text-rose-400" />;
+    if (cat === 'nutrition') return <Utensils className="w-7 h-7 text-amber-600 dark:text-amber-400" />;
+    return <Pill className="w-7 h-7 text-emerald-600 dark:text-emerald-400" />;
+  };
+
+  const healthAdvices =
+    publishedCmsAdvices.length > 0
+      ? publishedCmsAdvices.map((a) => ({
+          id: a.id,
+          category: a.category,
+          tag: language === 'np' ? a.tag_np || a.tag_en : a.tag_en,
+          icon: categoryIcon(a.category),
+          title: language === 'np' ? a.title_np || a.title_en : a.title_en,
+          content: language === 'np' ? a.content_np || a.content_en : a.content_en
+        }))
+      : defaultAdvices;
+
   const filteredAdvices = adviceCategory === 'all'
     ? healthAdvices
     : healthAdvices.filter((a) => a.category === adviceCategory);
 
-  const currentAdvice = filteredAdvices[adviceIndex % filteredAdvices.length] || healthAdvices[0];
+  const currentAdvice = filteredAdvices[adviceIndex % Math.max(filteredAdvices.length, 1)] || healthAdvices[0];
 
   const handleNextAdvice = () => {
     setAdviceIndex((prev) => (prev + 1) % filteredAdvices.length);

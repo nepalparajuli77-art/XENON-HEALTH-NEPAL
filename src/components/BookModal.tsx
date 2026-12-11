@@ -46,7 +46,7 @@ export const BookModal: React.FC<BookModalProps> = ({
   const [symptoms, setSymptoms] = useState('');
 
   // Automated Email & Calendar Notification State
-  const [patientEmail, setPatientEmail] = useState(currentUser.email || 'nepal.parajuli.77@gmail.com');
+  const [patientEmail, setPatientEmail] = useState(currentUser.email || '');
   const [sendEmailNotification, setSendEmailNotification] = useState(true);
   const [syncToCalendar, setSyncToCalendar] = useState(true);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);

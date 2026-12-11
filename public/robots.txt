@@ -12,8 +12,7 @@ Allow: /book
 Allow: /records
 Allow: /lab
 
-# Disallow private developer operations and API endpoints from search indexation
-Disallow: /developer
+# Restrict API endpoints from crawler indexation
 Disallow: /api/
 
 Sitemap: /sitemap.xml

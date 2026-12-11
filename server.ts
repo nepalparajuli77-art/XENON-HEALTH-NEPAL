@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
-import { INITIAL_DOCTORS } from './src/data/mockData';
+import { INITIAL_DOCTORS, INITIAL_EMERGENCY_CONTACTS } from './src/data/mockData';
 import {
   buildSitemapEntries,
   buildSitemapInspectionPayload,
@@ -38,7 +38,14 @@ import {
   buildAdminTestEmailHtml,
   type EmailDispatchLog
 } from './server/emailService';
-import type { SitemapConfigState, SitemapCustomRoute } from './src/types';
+import type {
+  SitemapConfigState,
+  SitemapCustomRoute,
+  CmsSiteContent,
+  CmsHealthAdviceItem,
+  CmsFaqItem,
+  EmergencyContact
+} from './src/types';
 
 dotenv.config();
 
@@ -489,7 +496,9 @@ export interface SecurityAuditLog {
     | 'HEALTH_APP_SYNC'
     | 'RECORD_CREATED'
     | 'TAMPER_ALERT'
-    | 'NMC_VERIFICATION';
+    | 'NMC_VERIFICATION'
+    | 'CMS_CONTENT_UPDATED'
+    | 'CMS_CONTENT_RESET';
   actor: string;
   severity: 'info' | 'warning' | 'critical';
   details: string;
@@ -565,6 +574,7 @@ export interface DatabaseSchema {
   emailDispatchLogs?: EmailDispatchLog[];
   failedLoginAttempts: Record<string, { count: number; lockedUntil: number }>;
   sitemapConfig?: SitemapConfigState;
+  cmsContent?: CmsSiteContent;
   lastUpdated: string;
 }
 
@@ -732,7 +742,7 @@ function isValidEmailAddress(value: unknown): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-const ADMIN_RECOVERY_EMAIL = 'nepal.parajuli.77@gmail.com';
+const ADMIN_RECOVERY_EMAIL = (process.env.ADMIN_RECOVERY_EMAIL || 'nepal.parajuli.77@gmail.com').trim();
 
 const INITIAL_SERVER_USERS: ServerUser[] = [
   {
@@ -819,6 +829,10 @@ function loadDatabase(): DatabaseSchema {
                 lastSyncedAt: parsed.sitemapConfig.lastSyncedAt || null
               }
             : defaultSitemapConfig(),
+        cmsContent:
+          parsed.cmsContent && typeof parsed.cmsContent === 'object'
+            ? parsed.cmsContent
+            : defaultCmsContent(),
         lastUpdated: parsed.lastUpdated || new Date().toISOString()
       };
     }
@@ -840,7 +854,228 @@ function loadDatabase(): DatabaseSchema {
     emailDispatchLogs: [],
     failedLoginAttempts: {},
     sitemapConfig: defaultSitemapConfig(),
+    cmsContent: defaultCmsContent(),
     lastUpdated: new Date().toISOString()
+  };
+}
+
+function defaultCmsContent(): CmsSiteContent {
+  return {
+    banner: {
+      enabled: false,
+      severity: 'info',
+      text_en: 'All 77 Nepal district hospitals and 24/7 clinical triage networks are operating normally.',
+      text_np: 'नेपालका ७७ वटै जिल्ला अस्पताल र २४/७ क्लिनिकल ट्राइएज सेवा नियमित रूपमा सञ्चालनमा छन्।',
+      ctaLabel: 'Explore Hospitals',
+      ctaTab: 'hospitals'
+    },
+    hero: {
+      appTagline_en: 'Next-Gen AI Telemedicine & Digital Healthcare Platform for Nepal',
+      appTagline_np: 'नेपालभर भरपर्दो, आधुनिक र डिजिटल स्वास्थ्य सेवा',
+      xenonWelcome_en:
+        'Hello! I am **Xenon AI**, your clinical triage & emergency first-aid assistant on XENON HEALTH.\n\nDescribe your symptoms by voice or text (e.g. *"I have a bleeding hand, what should I do?"* or *"Stray dog bite"*). I evaluate acuity, provide emergency first-aid protocols, read out loud instructions, and map certified hospitals and air rescue bases across Nepal.',
+      xenonWelcome_np:
+        'नमस्ते! म **जिनोन एआई (Xenon AI)**, जेनन हेल्थको क्लिनिकल ट्राइएज तथा प्राथमिक उपचार सहायक हुँ।\n\nतपाईंलाई कुनै चोटपटक, घाउ, दुखाइ वा आपतकालीन स्वास्थ्य समस्या भएको छ? मलाई बोलेर वा लेखेर सोध्नुहोस्। म तपाईंलाई तत्काल प्राथमिक उपचार, नक्सा तथा नजिकको अस्पताल सिफारिस गर्नेछु।',
+      footerNotice: 'XENON HEALTH — Clinical Telemedicine, AI Triage & Vitals Telemetry Platform'
+    },
+    healthAdvices: [
+      {
+        id: 'adv_1',
+        category: 'altitude',
+        tag_en: 'Altitude & Hydration',
+        tag_np: 'हिमाली उचाइ सल्लाह',
+        title_en: 'High-Altitude Hydration Balance',
+        title_np: 'उचाइ र दैनिक पानीको मात्रा',
+        content_en:
+          'In Kathmandu valley (1,400m) and hilly terrain, respiration loses fluid faster. Maintain 3-4 liters of daily water intake to optimize SpO2 transport and prevent altitude lethargy.',
+        content_np:
+          'काठमाडौं (१,४०० मिटर) वा हिमाली भेगमा शरीरबाट छिटो पानी खेर जान्छ। दैनिक कम्तिमा ३-४ लिटर पानी पिउनुहोस् जसले अक्सिजन प्रवाह र टाउको दुखाई कम गर्न मद्दत गर्छ।',
+        published: true
+      },
+      {
+        id: 'adv_2',
+        category: 'cardio',
+        tag_en: 'Cardiovascular Care',
+        tag_np: 'मुटु तथा रक्तचाप',
+        title_en: 'Optimal Blood Pressure & Sodium Intake',
+        title_np: 'रक्तचाप तथा नुनको मात्रा नियन्त्रण',
+        content_en:
+          'Keep daily dietary sodium under 5g and incorporate 20 minutes of daily brisk walking to maintain resting BP around 120/80 mmHg.',
+        content_np:
+          'दैनिक नुनको मात्रा ५ ग्रामभन्दा कम राख्नुहोस् र बिहान २० मिनेट हिंड्नुहोस्। यसले रक्तचापलाई सामान्य (१२०/८०) राख्न मद्दत गर्छ।',
+        published: true
+      },
+      {
+        id: 'adv_3',
+        category: 'wellness',
+        tag_en: 'Air Quality & Respiratory',
+        tag_np: 'वायु प्रदूषण सतर्कता',
+        title_en: 'Urban Air Quality & Lung Defense',
+        title_np: 'उपत्यकाको हावा र मास्क प्रयोग',
+        content_en:
+          'Kathmandu valley sees elevated morning PM2.5 particulates. Wear a particulate mask during commutes and rinse with warm saline.',
+        content_np:
+          'काठमाडौंमा बिहानको समयमा धुलो र PM2.5 धेरै हुने भएकाले बाहिर निस्कँदा मास्क लगाउनुहोस् र घर फर्केपछि मनतातो पानीले मुख कुल्ला गर्नुहोस्।',
+        published: true
+      },
+      {
+        id: 'adv_4',
+        category: 'nutrition',
+        tag_en: 'Nepal Nutrition Balance',
+        tag_np: 'नेपाली पोषण सल्लाह',
+        title_en: 'Balanced Fiber & Protein in Traditional Diet',
+        title_np: 'दाल, भात र सागपातको सन्तुलन',
+        content_en:
+          'Balance white rice portions by doubling local green vegetables (saag), sprouted lentils (gedagudi), and probiotic curd (dahi).',
+        content_np:
+          'खानाको थालीमा भातको मात्रा अलि घटाएर ताजा हरियो साग, गेडागुडी र दही थप्दा पाचन प्रक्रिया राम्रो हुन्छ र मधुमेहबाट बचिन्छ।',
+        published: true
+      },
+      {
+        id: 'adv_5',
+        category: 'wellness',
+        tag_en: 'Medication Adherence',
+        tag_np: 'औषधि नियमितता',
+        title_en: 'Course Completion & Digital Records',
+        title_np: 'डाक्टरको सिफारिस बिना औषधि नछोड्नुहोस्',
+        content_en:
+          'Never stop antibiotic or antihypertensive regimens abruptly. Upload digital Rx copies directly to your vault for instant refill reminders.',
+        content_np:
+          'एन्टिबायोटिक वा रक्तचापको औषधि बीचमै नरोक्नुहोस्। नयाँ प्रिस्क्रिप्शन प्राप्त भएपछि तुरुन्त व्यक्तिगत भल्टमा अपलोड गर्नुहोस्।',
+        published: true
+      }
+    ],
+    emergencyContacts: INITIAL_EMERGENCY_CONTACTS.map((c) => ({ ...c })),
+    faqs: [
+      {
+        id: 'faq_1',
+        question: "How do I verify a doctor's NMC registration number in Nepal?",
+        answer:
+          'On XENON HEALTH, open /nmc or click any doctor badge to verify their Nepal Medical Council (NMC) number, Council Standing, MBBS/MD/MS credentials, and digital seal.',
+        published: true
+      },
+      {
+        id: 'faq_2',
+        question: 'What is the emergency ambulance telephone number in Nepal?',
+        answer:
+          'The national emergency ambulance hotline across Nepal is 102. XENON HEALTH provides one-tap 102 SOS dispatch, GPS hospital radar, and Nepal Army Air Rescue (+977-01-4246950) coordination.',
+        published: true
+      },
+      {
+        id: 'faq_3',
+        question: 'Can I sync Apple Health and Samsung Health vitals with XENON HEALTH?',
+        answer:
+          'Yes. Patients can import and sync heart rate and SpO2 readings from Apple Health (Apple Watch) and Samsung Health (Galaxy Watch / Galaxy Ring) into their XENON HEALTH dashboard.',
+        published: true
+      },
+      {
+        id: 'faq_4',
+        question: 'How do you treat High Altitude Sickness (AMS, HAPE, HACE) in Nepal?',
+        answer:
+          'Immediate descent by 500 to 1000 meters is critical for severe AMS, HAPE, or HACE, alongside supplemental oxygen and Acetazolamide (Diamox) or Dexamethasone per clinical altitude protocols.',
+        published: true
+      }
+    ],
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function getEffectiveCmsContent(): CmsSiteContent {
+  const defaults = defaultCmsContent();
+  const saved = serverDb?.cmsContent;
+  if (!saved || typeof saved !== 'object') return defaults;
+  return {
+    banner: {
+      ...defaults.banner,
+      ...(saved.banner || {})
+    },
+    hero: {
+      ...defaults.hero,
+      ...(saved.hero || {})
+    },
+    healthAdvices: Array.isArray(saved.healthAdvices) ? saved.healthAdvices : defaults.healthAdvices,
+    emergencyContacts: Array.isArray(saved.emergencyContacts) ? saved.emergencyContacts : defaults.emergencyContacts,
+    faqs: Array.isArray(saved.faqs) ? saved.faqs : defaults.faqs,
+    updatedAt: saved.updatedAt || defaults.updatedAt,
+    updatedBy: saved.updatedBy
+  };
+}
+
+function clampCmsStr(val: unknown, maxLen: number, fallback = ''): string {
+  if (typeof val !== 'string') return fallback;
+  return val.trim().slice(0, maxLen);
+}
+
+function sanitizeCmsPayload(raw: any, actor: string): CmsSiteContent {
+  const current = getEffectiveCmsContent();
+  const allowedSeverities = new Set(['info', 'warning', 'emergency']);
+  const allowedCategories = new Set(['altitude', 'cardio', 'nutrition', 'wellness']);
+  const allowedTabs = new Set(['xenon', 'doctors', 'hospitals', 'emergency', 'locationMedevac', 'offlineGuide', 'dashboard']);
+
+  const bannerRaw = raw?.banner || {};
+  const banner = {
+    enabled: Boolean(bannerRaw.enabled),
+    severity: (allowedSeverities.has(bannerRaw.severity) ? bannerRaw.severity : current.banner.severity) as CmsSiteContent['banner']['severity'],
+    text_en: clampCmsStr(bannerRaw.text_en, 260, current.banner.text_en),
+    text_np: clampCmsStr(bannerRaw.text_np, 260, current.banner.text_np),
+    ctaLabel: clampCmsStr(bannerRaw.ctaLabel, 48, ''),
+    ctaTab: allowedTabs.has(bannerRaw.ctaTab) ? bannerRaw.ctaTab : 'hospitals'
+  };
+
+  const heroRaw = raw?.hero || {};
+  const hero = {
+    appTagline_en: clampCmsStr(heroRaw.appTagline_en, 180, current.hero.appTagline_en),
+    appTagline_np: clampCmsStr(heroRaw.appTagline_np, 180, current.hero.appTagline_np),
+    xenonWelcome_en: clampCmsStr(heroRaw.xenonWelcome_en, 1400, current.hero.xenonWelcome_en),
+    xenonWelcome_np: clampCmsStr(heroRaw.xenonWelcome_np, 1400, current.hero.xenonWelcome_np),
+    footerNotice: clampCmsStr(heroRaw.footerNotice, 180, current.hero.footerNotice)
+  };
+
+  const healthAdvices: CmsHealthAdviceItem[] = Array.isArray(raw?.healthAdvices)
+    ? raw.healthAdvices.slice(0, 40).map((item: any, idx: number) => ({
+        id: clampCmsStr(item?.id, 64, `adv_${Date.now()}_${idx}`),
+        category: (allowedCategories.has(item?.category) ? item.category : 'wellness') as CmsHealthAdviceItem['category'],
+        tag_en: clampCmsStr(item?.tag_en, 80, 'Wellness'),
+        tag_np: clampCmsStr(item?.tag_np, 80, 'स्वास्थ्य'),
+        title_en: clampCmsStr(item?.title_en, 160, 'Health Advisory'),
+        title_np: clampCmsStr(item?.title_np, 160, 'स्वास्थ्य सल्लाह'),
+        content_en: clampCmsStr(item?.content_en, 800, ''),
+        content_np: clampCmsStr(item?.content_np, 800, ''),
+        published: item?.published !== false
+      }))
+    : current.healthAdvices;
+
+  const emergencyContacts: EmergencyContact[] = Array.isArray(raw?.emergencyContacts)
+    ? raw.emergencyContacts.slice(0, 40).map((c: any) => ({
+        name: clampCmsStr(c?.name, 160, 'Emergency Service'),
+        name_np: clampCmsStr(c?.name_np, 160, clampCmsStr(c?.name, 160, 'आपतकालीन सेवा')),
+        number: clampCmsStr(c?.number, 64, '102'),
+        desc: clampCmsStr(c?.desc, 600, ''),
+        category: c?.category,
+        badge: clampCmsStr(c?.badge, 48, 'Helpline'),
+        icon: clampCmsStr(c?.icon, 32, 'ambulance'),
+        available: c?.available !== false,
+        unavailableReason: c?.available === false ? clampCmsStr(c?.unavailableReason, 240, '') : undefined
+      }))
+    : current.emergencyContacts;
+
+  const faqs: CmsFaqItem[] = Array.isArray(raw?.faqs)
+    ? raw.faqs.slice(0, 30).map((f: any, idx: number) => ({
+        id: clampCmsStr(f?.id, 64, `faq_${Date.now()}_${idx}`),
+        question: clampCmsStr(f?.question, 240, ''),
+        answer: clampCmsStr(f?.answer, 1200, ''),
+        published: f?.published !== false
+      })).filter((f: CmsFaqItem) => f.question && f.answer)
+    : current.faqs;
+
+  return {
+    banner,
+    hero,
+    healthAdvices,
+    emergencyContacts,
+    faqs,
+    updatedAt: new Date().toISOString(),
+    updatedBy: actor
   };
 }
 
@@ -2784,10 +3019,9 @@ METADATA BLOCK:
       source: 'xenon-clinical-engine'
     });
   } catch (error: any) {
-    console.error('Xenon AI error:', error);
+    console.error('Xenon AI error:', error?.message || error);
     res.status(500).json({
-      error: 'An error occurred while processing clinical triage query',
-      details: error?.message
+      error: 'An error occurred while processing clinical triage query'
     });
   }
 });
@@ -3109,6 +3343,58 @@ app.post('/api/messages', requireAuth, (req: AuthenticatedRequest, res) => {
     res.status(500).json({ error: 'Failed to save message' });
   }
 });
+
+// ----------------------------------------------------------------------------
+// CMS SITE CONTENT ENDPOINTS (Public Read; Authenticated Admin Write)
+// ----------------------------------------------------------------------------
+
+app.get('/api/cms/content', (_req, res) => {
+  res.json({
+    success: true,
+    content: getEffectiveCmsContent()
+  });
+});
+
+app.put(
+  '/api/cms/content',
+  requireAuth,
+  requireRoles(['developer']),
+  rateLimitMiddleware(30, 60000),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.body || typeof req.body !== 'object') {
+        return res.status(400).json({ success: false, error: 'Invalid CMS payload.' });
+      }
+      const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+      const actor = req.session?.username || 'developer';
+      const sanitized = sanitizeCmsPayload(req.body, actor);
+      serverDb.cmsContent = sanitized;
+      saveDatabase(serverDb);
+      logSecurityEvent(ip, 'CMS_CONTENT_UPDATED', actor, 'info', 'Published live CMS content updates.');
+      return res.json({ success: true, content: sanitized });
+    } catch {
+      return res.status(500).json({ success: false, error: 'Failed to save CMS content.' });
+    }
+  }
+);
+
+app.post(
+  '/api/cms/content/reset',
+  requireAuth,
+  requireRoles(['developer']),
+  (req: AuthenticatedRequest, res) => {
+    const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+    const ip = Array.isArray(rawIp) ? rawIp[0] : String(rawIp).split(',')[0].trim();
+    const actor = req.session?.username || 'developer';
+    const fresh = defaultCmsContent();
+    fresh.updatedBy = actor;
+    serverDb.cmsContent = fresh;
+    saveDatabase(serverDb);
+    logSecurityEvent(ip, 'CMS_CONTENT_RESET', actor, 'info', 'Reset CMS content to clinical defaults.');
+    return res.json({ success: true, content: fresh });
+  }
+);
 
 // ----------------------------------------------------------------------------
 // HOSPITALS DATABASE CRUD ENDPOINTS (Public Read; Developer Write)
@@ -4100,44 +4386,21 @@ function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
   }
 
   if (['/', '/xenon', '/doctors', '/nmc', '/emergency', '/altitude'].includes(meta.canonicalPath)) {
-    graph.push({
-      '@type': 'FAQPage',
-      '@id': `${origin}/#faq`,
-      mainEntity: [
-        {
+    const publishedFaqs = getEffectiveCmsContent().faqs.filter((f) => f.published !== false);
+    if (publishedFaqs.length > 0) {
+      graph.push({
+        '@type': 'FAQPage',
+        '@id': `${origin}/#faq`,
+        mainEntity: publishedFaqs.map((f) => ({
           '@type': 'Question',
-          name: "How do I verify a doctor's NMC registration number in Nepal?",
+          name: f.question,
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'On XENON HEALTH, open /nmc or click any doctor badge to verify their Nepal Medical Council (NMC) number, Council Standing, MBBS/MD/MS credentials, and digital seal.'
+            text: f.answer
           }
-        },
-        {
-          '@type': 'Question',
-          name: 'What is the emergency ambulance telephone number in Nepal?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'The national emergency ambulance hotline across Nepal is 102. XENON HEALTH provides one-tap 102 SOS dispatch, GPS hospital radar, and Nepal Army Air Rescue (+977-01-4246950) coordination.'
-          }
-        },
-        {
-          '@type': 'Question',
-          name: 'Can I sync Apple Health and Samsung Health vitals with XENON HEALTH?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Yes. Patients can import and sync heart rate and SpO2 readings from Apple Health (Apple Watch) and Samsung Health (Galaxy Watch / Galaxy Ring) into their XENON HEALTH dashboard.'
-          }
-        },
-        {
-          '@type': 'Question',
-          name: 'How do you treat High Altitude Sickness (AMS, HAPE, HACE) in Nepal?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Immediate descent by 500 to 1000 meters is critical for severe AMS, HAPE, or HACE, alongside supplemental oxygen and Acetazolamide (Diamox) or Dexamethasone per clinical altitude protocols.'
-          }
-        }
-      ]
-    });
+        }))
+      });
+    }
   }
 
   return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
@@ -4292,8 +4555,7 @@ Allow: /book
 Allow: /records
 Allow: /lab
 
-# Disallow private developer console and API endpoints
-Disallow: /developer
+# Restrict API endpoints from crawler indexation
 Disallow: /api/
 
 Sitemap: ${origin}/sitemap.xml

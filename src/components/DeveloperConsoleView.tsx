@@ -26,17 +26,23 @@ import {
   Menu,
   ChevronLeft,
   ChevronRight,
-  Server
+  Server,
+  LayoutTemplate,
+  Building2
 } from 'lucide-react';
-import { Doctor, Hospital, User, Appointment, Prescription } from '../types';
+import { Doctor, Hospital, User, Appointment, Prescription, CmsSiteContent } from '../types';
 import { INITIAL_HOSPITALS, NEPAL_77_DISTRICTS } from '../data/mockData';
 import { addActivityLog } from '../data/activityService';
 import { BackupsConsoleTabView } from './BackupsConsoleTabView';
 import { SitemapConsoleTabView } from './SitemapConsoleTabView';
+import { CmsConsoleTabView } from './CmsConsoleTabView';
+import { HospitalsConsoleTabView } from './HospitalsConsoleTabView';
 import { api, DatabaseStatus, EmailDispatchLog, SecurityAuditLog } from '../services/api';
 
 type ConsoleSection =
   | 'overview'
+  | 'cms'
+  | 'hospitals'
   | 'accounts'
   | 'doctors'
   | 'appointments'
@@ -57,6 +63,8 @@ interface DeveloperConsoleViewProps {
   onDeleteDoctor: (doctorId: string) => void;
   onUpdatePatient: (user: User) => void;
   onUpdateAppointment?: (apt: Appointment) => void;
+  onCmsUpdated?: (content: CmsSiteContent) => void;
+  onHospitalsChanged?: () => void;
   onLockConsole: () => void;
   onLogout: () => void;
 }
@@ -68,6 +76,8 @@ const RAIL_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'overview', label: 'Telemetry & Mailer', subtitle: 'Server health & SMTP', icon: Activity },
+  { id: 'cms', label: 'Site Content (CMS)', subtitle: 'Banners, copy & FAQs', icon: LayoutTemplate },
+  { id: 'hospitals', label: 'Hospitals & 77 Districts', subtitle: 'ICU & directory CRUD', icon: Building2 },
   { id: 'accounts', label: 'Accounts & RBAC', subtitle: 'Users, roles & emails', icon: Users },
   { id: 'doctors', label: 'Doctor Registry', subtitle: 'NMC licenses & PINs', icon: Stethoscope },
   { id: 'appointments', label: 'Appointments & Sync', subtitle: 'Schedule records', icon: Calendar },
@@ -89,6 +99,8 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   onDeleteDoctor,
   onUpdatePatient,
   onUpdateAppointment,
+  onCmsUpdated,
+  onHospitalsChanged,
   onLockConsole,
   onLogout
 }) => {
@@ -103,7 +115,7 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
   const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>([]);
   const [auditFilter, setAuditFilter] = useState<'all' | 'info' | 'warning' | 'critical'>('all');
   const [emailLogs, setEmailLogs] = useState<EmailDispatchLog[]>([]);
-  const [senderEmail, setSenderEmail] = useState('aaravpr2011.alt@gmail.com');
+  const [senderEmail, setSenderEmail] = useState('');
   const [smtpConfigured, setSmtpConfigured] = useState(false);
   const [loadingTelemetry, setLoadingTelemetry] = useState(true);
 
@@ -423,10 +435,10 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-xs font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
-                XENON ADMIN
+                XENON CMS &amp; ADMIN
               </div>
               <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
-                SYSTEM OPERATIONS
+                CONTENT &amp; OPERATIONS
               </div>
             </div>
           </div>
@@ -1226,6 +1238,21 @@ export const DeveloperConsoleView: React.FC<DeveloperConsoleViewProps> = ({
                 </table>
               </div>
             </div>
+          )}
+
+          {/* SECTION 2: SITE CONTENT (CMS) */}
+          {activeSection === 'cms' && (
+            <CmsConsoleTabView showToast={showToast} onCmsUpdated={onCmsUpdated} />
+          )}
+
+          {/* SECTION 3: HOSPITALS & 77 DISTRICTS */}
+          {activeSection === 'hospitals' && (
+            <HospitalsConsoleTabView
+              hospitals={hospitals}
+              searchQuery={searchQuery}
+              showToast={showToast}
+              onHospitalsChanged={onHospitalsChanged}
+            />
           )}
 
           {/* SECTION 6: BACKUPS & RECOVERY */}

@@ -40,7 +40,6 @@
 - **Multi-Role Experience:**
   - **Patients:** Personalized health profile, active prescriptions, appointments, and daily health nuggets.
   - **Doctors:** NMC PIN login, clinical patient queue, digital prescription pad, and telemedicine suite.
-  - **Administrators/Developers:** System telemetry, mock database management, and appointment overrides.
 
 ### 7. 📶 Offline-First Resiliency
 - Built-in background synchronization queue for remote Himalayan and rural areas with intermittent connectivity.
@@ -67,7 +66,6 @@
 │   │   ├── BookModal.tsx             # OPD appointment booking & telemedicine scheduling
 │   │   ├── ChatModal.tsx             # Direct hospital & clinic emergency chat
 │   │   ├── DashboardView.tsx         # Patient health identity, vitals & curated health advice
-│   │   ├── DeveloperConsoleView.tsx  # Admin data management & system simulation
 │   │   ├── DoctorPortalView.tsx      # Clinical workspace for NMC medical specialists
 │   │   ├── EmergencyView.tsx         # 102 ambulance & Nepal Army helicopter rescue directory
 │   │   ├── HospitalsView.tsx         # Hospital search, ICU availability & emergency lines

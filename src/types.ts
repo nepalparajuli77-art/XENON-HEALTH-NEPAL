@@ -434,3 +434,49 @@ export interface SitemapInspectionPayload {
   xml: string;
 }
 
+export interface CmsBanner {
+  enabled: boolean;
+  severity: 'info' | 'warning' | 'emergency';
+  text_en: string;
+  text_np: string;
+  ctaLabel?: string;
+  ctaTab?: string;
+}
+
+export interface CmsHealthAdviceItem {
+  id: string;
+  category: 'altitude' | 'cardio' | 'nutrition' | 'wellness';
+  tag_en: string;
+  tag_np: string;
+  title_en: string;
+  title_np: string;
+  content_en: string;
+  content_np: string;
+  published: boolean;
+}
+
+export interface CmsFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+  published: boolean;
+}
+
+export interface CmsHeroCopy {
+  appTagline_en: string;
+  appTagline_np: string;
+  xenonWelcome_en: string;
+  xenonWelcome_np: string;
+  footerNotice: string;
+}
+
+export interface CmsSiteContent {
+  banner: CmsBanner;
+  hero: CmsHeroCopy;
+  healthAdvices: CmsHealthAdviceItem[];
+  emergencyContacts: EmergencyContact[];
+  faqs: CmsFaqItem[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+

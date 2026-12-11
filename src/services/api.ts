@@ -6,7 +6,8 @@ import {
   Appointment,
   ChatMessage,
   SitemapChangeFreq,
-  SitemapInspectionPayload
+  SitemapInspectionPayload,
+  CmsSiteContent
 } from '../types';
 
 /**
@@ -257,14 +258,14 @@ class ApiService {
       }
       return {
         success: false,
-        contactEmail: data.contactEmail || 'nepal.parajuli.77@gmail.com',
-        sender: data.sender || 'aaravpr2011.alt@gmail.com',
-        error: data.error || 'To reset the administrator password, contact nepal.parajuli.77@gmail.com.'
+        contactEmail: data.contactEmail || '',
+        sender: data.sender || '',
+        error: data.error || 'Administrator password resets are restricted to the authenticated console.'
       };
     } catch (err: any) {
       return {
         success: false,
-        contactEmail: 'nepal.parajuli.77@gmail.com',
+        contactEmail: '',
         error: err?.message || 'Unable to reach recovery service.'
       };
     }
@@ -1126,6 +1127,72 @@ class ApiService {
   }
 
   // --------------------------------------------------------------------------
+  // CMS SITE CONTENT SERVICES
+  // --------------------------------------------------------------------------
+
+  async getCmsContent(): Promise<{ success: boolean; content?: CmsSiteContent; error?: string }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/cms/content`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.content) {
+        try {
+          localStorage.setItem('xenon_cms_content', JSON.stringify(data.content));
+        } catch {}
+        return { success: true, content: data.content };
+      }
+      return { success: false, error: data.error || 'Failed to load CMS content.' };
+    } catch (err: any) {
+      try {
+        const cached = localStorage.getItem('xenon_cms_content');
+        if (cached) {
+          return { success: true, content: JSON.parse(cached) };
+        }
+      } catch {}
+      return { success: false, error: err?.message || 'Unable to fetch CMS content.' };
+    }
+  }
+
+  async updateCmsContent(content: CmsSiteContent): Promise<{ success: boolean; content?: CmsSiteContent; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/cms/content`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(content)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.content) {
+        try {
+          localStorage.setItem('xenon_cms_content', JSON.stringify(data.content));
+          window.dispatchEvent(new Event('xenon-cms-updated'));
+        } catch {}
+        return { success: true, content: data.content };
+      }
+      return { success: false, error: data.error || 'Failed to publish CMS changes.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Unable to publish CMS changes.' };
+    }
+  }
+
+  async resetCmsContent(): Promise<{ success: boolean; content?: CmsSiteContent; error?: string }> {
+    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
+    try {
+      const res = await this.authFetch(`${this.baseUrl}/cms/content/reset`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.content) {
+        try {
+          localStorage.setItem('xenon_cms_content', JSON.stringify(data.content));
+          window.dispatchEvent(new Event('xenon-cms-updated'));
+        } catch {}
+        return { success: true, content: data.content };
+      }
+      return { success: false, error: data.error || 'Failed to reset CMS content.' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Unable to reset CMS content.' };
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // SECURITY & DATABASE AUDITING
   // --------------------------------------------------------------------------
 
@@ -1192,7 +1259,7 @@ class ApiService {
     error?: string;
   }> {
     if (!this.getAuthToken()) {
-      return { success: false, senderEmail: 'aaravpr2011.alt@gmail.com', smtpConfigured: false, logs: [], error: 'Admin sign-in required.' };
+      return { success: false, senderEmail: '', smtpConfigured: false, logs: [], error: 'Admin sign-in required.' };
     }
     try {
       const res = await this.authFetch(`${this.baseUrl}/admin/email-logs`);
@@ -1200,14 +1267,14 @@ class ApiService {
       if (res.ok && data.success) {
         return {
           success: true,
-          senderEmail: data.senderEmail || 'aaravpr2011.alt@gmail.com',
+          senderEmail: data.senderEmail || '',
           smtpConfigured: Boolean(data.smtpConfigured),
           logs: Array.isArray(data.logs) ? data.logs : []
         };
       }
       return {
         success: false,
-        senderEmail: 'aaravpr2011.alt@gmail.com',
+        senderEmail: '',
         smtpConfigured: false,
         logs: [],
         error: data.error || 'Failed to inspect email dispatch logs.'
@@ -1215,7 +1282,7 @@ class ApiService {
     } catch (err: any) {
       return {
         success: false,
-        senderEmail: 'aaravpr2011.alt@gmail.com',
+        senderEmail: '',
         smtpConfigured: false,
         logs: [],
         error: err?.message || 'Network error'

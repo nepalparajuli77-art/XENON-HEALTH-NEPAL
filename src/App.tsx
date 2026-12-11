@@ -3,15 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { ShieldCheck, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import { ShieldCheck, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
 import { DoctorDashboardView } from './components/DoctorDashboardView';
 import { DoctorPortalView } from './components/DoctorPortalView';
-import { DeveloperConsoleView } from './components/DeveloperConsoleView';
-import { AdminPasswordGate } from './components/AdminPasswordGate';
 import { DoctorsView } from './components/DoctorsView';
 import { HospitalsView } from './components/HospitalsView';
 import { PatientRecordsView } from './components/PatientRecordsView';
@@ -41,8 +39,15 @@ import {
   INITIAL_USERS,
   INITIAL_LAB_REPORTS
 } from './data/mockData';
-import { Doctor, Hospital, Appointment, Prescription, Language, User, LabReport } from './types';
+import { Doctor, Hospital, Appointment, Prescription, Language, User, LabReport, CmsSiteContent } from './types';
 import { parseCurrentUrl, syncUrlWithState } from './utils/urlRouting';
+
+const DeveloperConsoleView = React.lazy(() =>
+  import('./components/DeveloperConsoleView').then((m) => ({ default: m.DeveloperConsoleView }))
+);
+const AdminPasswordGate = React.lazy(() =>
+  import('./components/AdminPasswordGate').then((m) => ({ default: m.AdminPasswordGate }))
+);
 
 // Auto-complete appointments whose date has passed
 function syncAppointmentStatuses(apts: Appointment[]): Appointment[] {
@@ -176,9 +181,11 @@ export default function App() {
       const saved = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
       if (saved) {
         const parsed = JSON.parse(saved) as User[];
-        // Filter out legacy mock accounts
+        // Filter out legacy mock accounts and never cache admin/developer accounts locally
         const cleaned = parsed.filter(
           (u) =>
+            u.role !== 'developer' &&
+            u.username !== 'developer' &&
             u.username !== 'patient_bina' &&
             u.full_name !== 'Bina Pokharel' &&
             u.full_name !== 'Bina Pokhrel' &&
@@ -188,10 +195,6 @@ export default function App() {
         // Ensure Nepal Parajuli is present
         if (!cleaned.some((u) => u.username === 'nepal')) {
           cleaned.unshift(INITIAL_USERS[0]);
-        }
-        // Ensure Developer is present
-        if (!cleaned.some((u) => u.username === 'developer' || u.role === 'developer')) {
-          cleaned.push(INITIAL_USERS[1]);
         }
         localStorage.setItem('xenon_users', JSON.stringify(cleaned));
         return cleaned;
@@ -216,7 +219,16 @@ export default function App() {
     return INITIAL_HOSPITALS;
   });
 
-  // Sync public directories on mount and authenticated user directory when developer signs in
+  const [cmsContent, setCmsContent] = useState<CmsSiteContent | null>(() => {
+    try {
+      const cached = localStorage.getItem('xenon_cms_content');
+      if (cached) return JSON.parse(cached) as CmsSiteContent;
+    } catch {}
+    return null;
+  });
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+
+  // Sync public directories & live CMS content on mount
   useEffect(() => {
     api.getHospitals().then((dbHospitals) => {
       if (Array.isArray(dbHospitals) && dbHospitals.length > 0) {
@@ -233,6 +245,12 @@ export default function App() {
       }
     });
 
+    api.getCmsContent().then((res) => {
+      if (res.success && res.content) {
+        setCmsContent(res.content);
+      }
+    });
+
     const handleExternalHospitalsUpdate = () => {
       api.getHospitals().then((dbHospitals) => {
         if (Array.isArray(dbHospitals) && dbHospitals.length > 0) {
@@ -241,9 +259,20 @@ export default function App() {
       });
     };
 
+    const handleExternalCmsUpdate = () => {
+      api.getCmsContent().then((res) => {
+        if (res.success && res.content) {
+          setCmsContent(res.content);
+          setBannerDismissed(false);
+        }
+      });
+    };
+
     window.addEventListener('xenon-hospitals-updated', handleExternalHospitalsUpdate);
+    window.addEventListener('xenon-cms-updated', handleExternalCmsUpdate);
     return () => {
       window.removeEventListener('xenon-hospitals-updated', handleExternalHospitalsUpdate);
+      window.removeEventListener('xenon-cms-updated', handleExternalCmsUpdate);
     };
   }, []);
 
@@ -1032,55 +1061,74 @@ export default function App() {
   if (currentTab === 'developer') {
     return (
       <div className={isDark ? 'dark' : ''}>
-        {adminConsoleUnlocked && currentUser?.role === 'developer' ? (
-          <DeveloperConsoleView
-            doctors={doctors}
-            hospitals={hospitals}
-            users={users}
-            appointments={appointments}
-            prescriptions={prescriptions}
-            isDark={isDark}
-            onToggleTheme={() => setIsDark((prev) => !prev)}
-            onAddDoctor={handleAddDoctor}
-            onUpdateDoctor={handleUpdateDoctor}
-            onDeleteDoctor={handleDeleteDoctor}
-            onUpdatePatient={handleUpdateUser}
-            onUpdateAppointment={(updatedApt) => {
-              setAppointments((prev) => {
-                const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
-                try {
-                  localStorage.setItem('telemed_appointments', JSON.stringify(updated));
-                } catch (e) {
-                  console.warn(e);
-                }
-                return updated;
-              });
-
-              if (api.getAuthToken()) {
-                api.createAppointment(updatedApt).catch((err) => {
-                  console.warn('Failed to sync updated appointment with backend:', err);
+        <Suspense
+          fallback={
+            <div className="min-h-screen w-full flex items-center justify-center bg-slate-50 dark:bg-[#070B12] text-slate-600 dark:text-slate-300 text-xs font-mono">
+              Loading System Console...
+            </div>
+          }
+        >
+          {adminConsoleUnlocked && currentUser?.role === 'developer' ? (
+            <DeveloperConsoleView
+              doctors={doctors}
+              hospitals={hospitals}
+              users={users}
+              appointments={appointments}
+              prescriptions={prescriptions}
+              isDark={isDark}
+              onToggleTheme={() => setIsDark((prev) => !prev)}
+              onAddDoctor={handleAddDoctor}
+              onUpdateDoctor={handleUpdateDoctor}
+              onDeleteDoctor={handleDeleteDoctor}
+              onUpdatePatient={handleUpdateUser}
+              onCmsUpdated={(updatedCms) => {
+                setCmsContent(updatedCms);
+                setBannerDismissed(false);
+              }}
+              onHospitalsChanged={() => {
+                api.getHospitals().then((dbHospitals) => {
+                  if (Array.isArray(dbHospitals) && dbHospitals.length > 0) {
+                    setHospitals(dbHospitals);
+                  }
                 });
-              }
+              }}
+              onUpdateAppointment={(updatedApt) => {
+                setAppointments((prev) => {
+                  const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
+                  try {
+                    localStorage.setItem('telemed_appointments', JSON.stringify(updated));
+                  } catch (e) {
+                    console.warn(e);
+                  }
+                  return updated;
+                });
 
-              showToast(`Appointment #${updatedApt.id.toUpperCase()} updated successfully!`);
-            }}
-            onLockConsole={handleLockAdminConsole}
-            onLogout={handleLogout}
-          />
-        ) : (
-          <AdminPasswordGate
-            isDark={isDark}
-            onToggleTheme={() => setIsDark((prev) => !prev)}
-            onUnlocked={(adminUser) => {
-              markSiteOperated();
-              setCurrentUser(adminUser);
-              setAdminConsoleUnlocked(true);
-              syncUrlWithState('developer', { replace: true, lang: 'en' });
-              showToast('Administrator system console unlocked.');
-            }}
-            onExitToPublic={handleExitAdminToPublic}
-          />
-        )}
+                if (api.getAuthToken()) {
+                  api.createAppointment(updatedApt).catch((err) => {
+                    console.warn('Failed to sync updated appointment with backend:', err);
+                  });
+                }
+
+                showToast(`Appointment #${updatedApt.id.toUpperCase()} updated successfully!`);
+              }}
+              onLockConsole={handleLockAdminConsole}
+              onLogout={handleLogout}
+            />
+          ) : (
+            <AdminPasswordGate
+              isDark={isDark}
+              onToggleTheme={() => setIsDark((prev) => !prev)}
+              onUnlocked={(adminUser) => {
+                markSiteOperated();
+                setCurrentUser(adminUser);
+                setAdminConsoleUnlocked(true);
+                syncUrlWithState('developer', { replace: true, lang: 'en' });
+                showToast('Administrator system console unlocked.');
+              }}
+              onExitToPublic={handleExitAdminToPublic}
+            />
+          )}
+        </Suspense>
 
         <AnimatePresence>
           {toastMessage && (
@@ -1164,6 +1212,47 @@ export default function App() {
           <SyncStatusBar onNotifyToast={showToast} />
         )}
 
+        {/* Live CMS Site Announcement Banner */}
+        {cmsContent?.banner?.enabled && !bannerDismissed && (
+          <div
+            className={`mx-2.5 sm:mx-6 lg:mx-8 mt-3 px-4 py-2.5 rounded-2xl border text-xs flex items-center justify-between gap-3 ${
+              cmsContent.banner.severity === 'emergency'
+                ? 'bg-red-600 text-white border-red-700 shadow-sm'
+                : cmsContent.banner.severity === 'warning'
+                ? 'bg-amber-50 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 border-amber-300 dark:border-amber-800'
+                : 'bg-teal-50 dark:bg-teal-950/60 text-teal-950 dark:text-teal-200 border-teal-200 dark:border-teal-800'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0 font-medium">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {language === 'np'
+                  ? cmsContent.banner.text_np || cmsContent.banner.text_en
+                  : cmsContent.banner.text_en}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {cmsContent.banner.ctaLabel && cmsContent.banner.ctaTab && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab(cmsContent.banner.ctaTab || 'hospitals')}
+                  className="px-3 py-1 rounded-xl bg-white text-slate-900 text-[11px] font-bold shadow-2xs hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                >
+                  {cmsContent.banner.ctaLabel} →
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setBannerDismissed(true)}
+                className="p-1 rounded-lg opacity-70 hover:opacity-100 cursor-pointer"
+                aria-label="Dismiss announcement"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Dynamic View Body */}
         <main className="flex-1 flex flex-col w-full min-w-0 max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 pt-3 sm:pt-6 pb-mobile-nav overflow-x-hidden">
           {currentTab === 'dashboard' && (
@@ -1180,6 +1269,7 @@ export default function App() {
               onOpenAuth={handleOpenAuth}
               onUpdateUser={handleUpdateUser}
               onConsultXenonAi={handleConsultXenonTriage}
+              cmsAdvices={cmsContent?.healthAdvices}
               onUpdateAppointment={(updatedApt) => {
                 setAppointments((prev) => {
                   const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
@@ -1207,6 +1297,11 @@ export default function App() {
               onNavigate={handleSelectTab}
               initialTriagePrompt={pendingXenonPrompt}
               onConsumeInitialPrompt={() => setPendingXenonPrompt(null)}
+              welcomeMessage={
+                language === 'np'
+                  ? cmsContent?.hero?.xenonWelcome_np
+                  : cmsContent?.hero?.xenonWelcome_en
+              }
             />
           )}
 
@@ -1246,6 +1341,7 @@ export default function App() {
               onNavigateToMap={handleNavigateToMap}
               initialHospitalId={focusedHospitalId}
               initialSearchQuery={initialUrl.searchQuery}
+              isAdmin={currentUser?.role === 'developer'}
               onHospitalAdded={(newHospital) => {
                 setHospitals((prev) => [newHospital, ...prev.filter((h) => h.id !== newHospital.id)]);
                 showToast(
@@ -1310,7 +1406,11 @@ export default function App() {
 
           {currentTab === 'emergency' && (
             <EmergencyView
-              contacts={INITIAL_EMERGENCY_CONTACTS}
+              contacts={
+                cmsContent?.emergencyContacts && cmsContent.emergencyContacts.length > 0
+                  ? cmsContent.emergencyContacts
+                  : INITIAL_EMERGENCY_CONTACTS
+              }
               language={language}
               onNavigateToMap={() => handleSelectTab('locationMedevac')}
             />
@@ -1322,7 +1422,13 @@ export default function App() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-xs text-slate-600 dark:text-slate-400 font-medium">
             <p className="flex items-center justify-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-              <span><b>XENON HEALTH</b> — Clinical Telemedicine, AI Triage &amp; Vitals Telemetry Platform</span>
+              <span>
+                {cmsContent?.hero?.footerNotice || (
+                  <>
+                    <b>XENON HEALTH</b> — Clinical Telemedicine, AI Triage &amp; Vitals Telemetry Platform
+                  </>
+                )}
+              </span>
             </p>
           </div>
         </footer>

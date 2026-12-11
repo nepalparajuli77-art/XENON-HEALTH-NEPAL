@@ -55,6 +55,7 @@ interface XenonAiViewProps {
   onNavigate?: (tab: string) => void;
   initialTriagePrompt?: string | null;
   onConsumeInitialPrompt?: () => void;
+  welcomeMessage?: string;
 }
 
 const MapTouchController: React.FC<{ target: { lat: number; lng: number } | null }> = ({ target }) => {
@@ -78,20 +79,34 @@ export const XenonAiView: React.FC<XenonAiViewProps> = ({
   onBookDoctor,
   onNavigate,
   initialTriagePrompt,
-  onConsumeInitialPrompt
+  onConsumeInitialPrompt,
+  welcomeMessage
 }) => {
+  const defaultWelcomeText =
+    welcomeMessage ||
+    (language === 'np'
+      ? `नमस्ते! म **जिनोन एआई (Xenon AI)**, जेनन हेल्थको क्लिनिकल ट्राइएज तथा प्राथमिक उपचार सहायक हुँ।\n\nतपाईंलाई कुनै चोटपटक, घाउ, दुखाइ वा आपतकालीन स्वास्थ्य समस्या भएको छ? मलाई बोलेर वा लेखेर सोध्नुहोस्। उदाहरणका लागि: "मेरो हात काटिएर धेरै रगत बगेको छ" वा "कुकुरले टोकेको छ"। म तपाईंलाई तत्काल प्राथमिक उपचार, नक्सा तथा नजिकको अस्पताल सिफारिस गर्नेछु।`
+      : `Hello! I am **Xenon AI**, your clinical triage & emergency first-aid assistant on XENON HEALTH.\n\nDescribe your symptoms by voice or text (e.g. *"I have a bleeding hand, what should I do?"* or *"Stray dog bite"*). I evaluate acuity, provide emergency first-aid protocols, read out loud instructions, and map certified hospitals and air rescue bases across Nepal.`);
+
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'welcome_1',
       sender: 'xenon',
-      text:
-        language === 'np'
-          ? `नमस्ते! म **जिनोन एआई (Xenon AI)**, जेनन हेल्थको क्लिनिकल ट्राइएज तथा प्राथमिक उपचार सहायक हुँ।\n\nतपाईंलाई कुनै चोटपटक, घाउ, दुखाइ वा आपतकालीन स्वास्थ्य समस्या भएको छ? मलाई बोलेर वा लेखेर सोध्नुहोस्। उदाहरणका लागि: "मेरो हात काटिएर धेरै रगत बगेको छ" वा "कुकुरले टोकेको छ"। म तपाईंलाई तत्काल प्राथमिक उपचार, नक्सा तथा नजिकको अस्पताल सिफारिस गर्नेछु।`
-          : `Hello! I am **Xenon AI**, your clinical triage & emergency first-aid assistant on XENON HEALTH.\n\nDescribe your symptoms by voice or text (e.g. *"I have a bleeding hand, what should I do?"* or *"Stray dog bite"*). I evaluate acuity, provide emergency first-aid protocols, read out loud instructions, and map certified hospitals and air rescue bases across Nepal.`,
+      text: defaultWelcomeText,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       severity: 'routine'
     }
   ]);
+
+  useEffect(() => {
+    if (welcomeMessage) {
+      setMessages((prev) =>
+        prev.length === 1 && prev[0].id === 'welcome_1'
+          ? [{ ...prev[0], text: welcomeMessage }]
+          : prev
+      );
+    }
+  }, [welcomeMessage]);
 
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);

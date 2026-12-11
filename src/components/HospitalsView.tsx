@@ -33,6 +33,7 @@ interface HospitalsViewProps {
   onHospitalAdded?: (hospital: Hospital) => void;
   initialHospitalId?: string | null;
   initialSearchQuery?: string | null;
+  isAdmin?: boolean;
 }
 
 export const HospitalsView: React.FC<HospitalsViewProps> = ({
@@ -42,7 +43,8 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
   onNavigateToMap,
   onHospitalAdded,
   initialHospitalId,
-  initialSearchQuery
+  initialSearchQuery,
+  isAdmin = false
 }) => {
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
   const [focusedHospitalId, setFocusedHospitalId] = useState<string | null>(initialHospitalId || null);
@@ -261,15 +263,17 @@ export const HospitalsView: React.FC<HospitalsViewProps> = ({
             />
           </div>
 
-          {/* ADD HOSPITAL BUTTON (Persists directly to database) */}
-          <button
-            type="button"
-            onClick={() => setIsAddModalOpen(true)}
-            className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{language === 'np' ? 'अस्पताल थप्नुहोस्' : '+ Add Hospital'}</span>
-          </button>
+          {/* ADD HOSPITAL BUTTON (Admin Console Managed) */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{language === 'np' ? 'अस्पताल थप्नुहोस्' : '+ Add Hospital'}</span>
+            </button>
+          )}
 
           {focusedHospitalId && (
             <button

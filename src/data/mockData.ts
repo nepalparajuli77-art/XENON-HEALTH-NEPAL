@@ -15,14 +15,6 @@ export const INITIAL_USERS: User[] = [
     age: 28,
     gender: "Male",
     emergency_contact: "+977-9841234567"
-  },
-  {
-    id: "usr_001",
-    username: "developer",
-    role: "developer",
-    full_name: "Developer (Admin & Operations)",
-    phone: "+977-9801234567",
-    email: "developer@xenonhealth.org.np"
   }
 ];
 
