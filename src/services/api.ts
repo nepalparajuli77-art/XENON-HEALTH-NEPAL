@@ -5,60 +5,14 @@ import {
   Hospital,
   Appointment,
   ChatMessage,
-  SitemapChangeFreq,
-  SitemapInspectionPayload,
   CmsSiteContent
 } from '../types';
+import { canPersistClientPhi, clearAllClientPhiStorage } from '../utils/clientVaultCrypto';
 
 /**
  * Enterprise Client-Side API & Database Connector for Xenon Health.
- * Communicates with the server-side ACID JSON database using strictly in-memory Bearer sessions.
+ * Communicates with the server-side database using strictly in-memory Bearer sessions.
  */
-
-export interface SecurityAuditLog {
-  id: string;
-  timestamp: string;
-  ip: string;
-  event: string;
-  actor: string;
-  severity: 'info' | 'warning' | 'critical';
-  details: string;
-}
-
-export interface DatabaseStatus {
-  status: string;
-  engine: string;
-  persistence: string;
-  security: {
-    password_encryption: string;
-    session_tokens?: string;
-    record_integrity: string;
-    brute_force_shield: string;
-    audit_logging: string;
-  };
-  usersCount: number;
-  doctorsCount: number;
-  hospitalsCount?: number;
-  vitalsUsersCount: number;
-  totalVitalsPoints: number;
-  appointmentsCount: number;
-  messagesCount: number;
-  securityLogsCount: number;
-  lastUpdated: string;
-}
-
-export interface EmailDispatchLog {
-  id: string;
-  timestamp: string;
-  to: string;
-  from: string;
-  subject: string;
-  category: 'welcome' | 'gmail_linked' | 'security_alert' | 'recovery_otp' | 'appointment' | 'admin_test';
-  provider: 'gmail_smtp' | 'workspace_oauth' | 'none';
-  status: 'sent' | 'queued_missing_smtp_pass' | 'failed';
-  messageId?: string;
-  error?: string;
-}
 
 export interface EmailNotificationSummary {
   dispatched: boolean;
@@ -77,7 +31,6 @@ export interface AuthResponse {
   locked?: boolean;
   remainingSec?: number;
   attemptsLeft?: number;
-  requiresAdminClaim?: boolean;
   requiresAccountClaim?: boolean;
   requiresPinClaim?: boolean;
   username?: string;
@@ -138,12 +91,9 @@ class ApiService {
     const headers = this.getAuthHeaders(existingHeaders);
     const res = await fetch(input, { ...init, headers });
     if (res.status === 401 && this.authToken) {
-      // Token rejected or expired server-side
+      // Token rejected or expired server-side: wipe in-memory token and cached client PHI
       this.clearAuthToken();
-      try {
-        localStorage.removeItem('telemed_current_user');
-        localStorage.removeItem('xenon_logged_doctor_id');
-      } catch {}
+      clearAllClientPhiStorage();
     }
     return res;
   }
@@ -151,41 +101,6 @@ class ApiService {
   // --------------------------------------------------------------------------
   // USER & AUTHENTICATION SERVICES
   // --------------------------------------------------------------------------
-
-  async getAdminStatus(): Promise<{ configured: boolean; claimed: boolean; envConfigured: boolean }> {
-    try {
-      const res = await fetch(`${this.baseUrl}/auth/admin-status`);
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          configured: Boolean(data.configured),
-          claimed: Boolean(data.claimed),
-          envConfigured: Boolean(data.envConfigured)
-        };
-      }
-    } catch {}
-    return { configured: true, claimed: true, envConfigured: false };
-  }
-
-  async claimAdmin(password: string): Promise<AuthResponse> {
-    try {
-      const res = await fetch(`${this.baseUrl}/auth/claim-admin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password })
-      });
-      const data = await res.json();
-      if (res.ok && data.success && data.user && data.token) {
-        this.setAuthToken(data.token, data.expiresAt);
-        const safeUser = stripSensitiveUserFields(data.user);
-        this.syncUserToLocalCaches(safeUser);
-        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
-      }
-      return { success: false, error: data.error || 'Failed to configure administrator password.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Authentication service unreachable' };
-    }
-  }
 
   async claimAccount(identifier: string, newPassword: string): Promise<AuthResponse> {
     try {
@@ -204,112 +119,6 @@ class ApiService {
       return { success: false, error: data.error || 'Failed to configure account password.' };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Authentication service unreachable' };
-    }
-  }
-
-  async adminUnlock(password: string): Promise<AuthResponse> {
-    try {
-      const res = await fetch(`${this.baseUrl}/auth/admin-unlock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password })
-      });
-      const data = await res.json();
-      if (res.ok && data.success && data.user && data.token) {
-        this.setAuthToken(data.token, data.expiresAt);
-        const safeUser = stripSensitiveUserFields(data.user);
-        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
-      }
-      return {
-        success: false,
-        error: data.error || 'Invalid administrator password.',
-        locked: Boolean(data.locked || data.retryAfterSec),
-        remainingSec: data.retryAfterSec,
-        attemptsLeft: data.attemptsLeft,
-        requiresAdminClaim: Boolean(data.requiresAdminClaim)
-      };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Admin authentication service unreachable' };
-    }
-  }
-
-  async requestAdminPasswordReset(): Promise<{
-    success: boolean;
-    sentTo?: string;
-    contactEmail?: string;
-    sender?: string;
-    message?: string;
-    error?: string;
-  }> {
-    try {
-      const res = await fetch(`${this.baseUrl}/auth/admin-request-reset`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) {
-        return {
-          success: true,
-          sentTo: data.sentTo,
-          contactEmail: data.contactEmail,
-          sender: data.sender,
-          message: data.message
-        };
-      }
-      return {
-        success: false,
-        contactEmail: data.contactEmail || '',
-        sender: data.sender || '',
-        error: data.error || 'Administrator password resets are restricted to the authenticated console.'
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        contactEmail: '',
-        error: err?.message || 'Unable to reach recovery service.'
-      };
-    }
-  }
-
-  async confirmAdminPasswordReset(otp: string, newPassword: string): Promise<AuthResponse> {
-    try {
-      const res = await fetch(`${this.baseUrl}/auth/admin-reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ otp, newPassword })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success && data.user && data.token) {
-        this.setAuthToken(data.token, data.expiresAt);
-        const safeUser = stripSensitiveUserFields(data.user);
-        return { success: true, user: safeUser, token: data.token, expiresAt: data.expiresAt };
-      }
-      return { success: false, error: data.error || 'Failed to verify recovery code.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Password recovery service unreachable.' };
-    }
-  }
-
-  async changeAdminPassword(
-    currentPassword: string,
-    newPassword: string
-  ): Promise<{ success: boolean; updatedAt?: string; error?: string }> {
-    if (!this.getAuthToken()) {
-      return { success: false, error: 'Administrator session required.' };
-    }
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/auth/admin-change-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPassword, newPassword })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) {
-        return { success: true, updatedAt: data.updatedAt };
-      }
-      return { success: false, error: data.error || 'Failed to update administrator password.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Unable to reach password update service.' };
     }
   }
 
@@ -365,7 +174,6 @@ class ApiService {
         locked: Boolean(data.locked || data.retryAfterSec),
         remainingSec: data.retryAfterSec,
         attemptsLeft: data.attemptsLeft,
-        requiresAdminClaim: Boolean(data.requiresAdminClaim),
         requiresAccountClaim: Boolean(data.requiresAccountClaim),
         username: data.username
       };
@@ -459,6 +267,7 @@ class ApiService {
   async logout(): Promise<void> {
     const token = this.getAuthToken();
     this.clearAuthToken();
+    clearAllClientPhiStorage();
     if (!token) return;
     try {
       await fetch(`${this.baseUrl}/auth/logout`, {
@@ -545,10 +354,12 @@ class ApiService {
         const data = await res.json();
         if (Array.isArray(data.users)) {
           const safeUsers = data.users.map(stripSensitiveUserFields);
-          try {
-            localStorage.setItem('xenon_users', JSON.stringify(safeUsers));
-            localStorage.setItem('telemed_users', JSON.stringify(safeUsers));
-          } catch {}
+          if (canPersistClientPhi()) {
+            try {
+              localStorage.setItem('xenon_users', JSON.stringify(safeUsers));
+              localStorage.setItem('telemed_users', JSON.stringify(safeUsers));
+            } catch {}
+          }
           return safeUsers;
         }
       }
@@ -661,27 +472,36 @@ class ApiService {
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.vitals)) {
-            try {
-              localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(data.vitals));
-            } catch {}
+            if (canPersistClientPhi()) {
+              try {
+                localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(data.vitals));
+              } catch {}
+            }
             return data.vitals;
           }
         }
       } catch (err) {
-        console.warn('API error fetching vitals, using local cache:', err);
+        console.warn('API error fetching vitals, checking local cache:', err);
       }
     }
 
-    try {
-      const cached = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-      if (cached) return JSON.parse(cached);
-    } catch {}
+    if (canPersistClientPhi()) {
+      try {
+        const cached = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+        if (cached) return JSON.parse(cached);
+      } catch {}
+    }
 
     return [];
   }
 
   async saveVitals(userId: string, vitals: VitalLogPoint | VitalLogPoint[]): Promise<{ success: boolean; vitals?: VitalLogPoint[]; error?: string }> {
     if (!this.getAuthToken()) {
+      if (!canPersistClientPhi()) {
+        const list = Array.isArray(vitals) ? vitals : [vitals];
+        window.dispatchEvent(new Event('xenon-vitals-updated'));
+        return { success: true, vitals: list };
+      }
       try {
         const currentList = await this.getVitals(userId);
         const updated = Array.isArray(vitals) ? vitals : [vitals, ...currentList.filter(p => p.id !== vitals.id)];
@@ -701,10 +521,12 @@ class ApiService {
       });
       const data = await res.json();
       if (res.ok && data.success && Array.isArray(data.vitals)) {
-        try {
-          localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(data.vitals));
-          window.dispatchEvent(new Event('xenon-vitals-updated'));
-        } catch {}
+        if (canPersistClientPhi()) {
+          try {
+            localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(data.vitals));
+          } catch {}
+        }
+        window.dispatchEvent(new Event('xenon-vitals-updated'));
         return { success: true, vitals: data.vitals };
       }
       return { success: false, error: data.error || 'Failed to save vitals in database' };
@@ -720,15 +542,17 @@ class ApiService {
         method: 'DELETE'
       });
       if (res.ok) {
-        try {
-          const cached = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-          if (cached) {
-            const list = JSON.parse(cached) as VitalLogPoint[];
-            const updated = list.filter(p => p.id !== logId);
-            localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updated));
-            window.dispatchEvent(new Event('xenon-vitals-updated'));
-          }
-        } catch {}
+        if (canPersistClientPhi()) {
+          try {
+            const cached = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+            if (cached) {
+              const list = JSON.parse(cached) as VitalLogPoint[];
+              const updated = list.filter(p => p.id !== logId);
+              localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updated));
+            }
+          } catch {}
+        }
+        window.dispatchEvent(new Event('xenon-vitals-updated'));
         return true;
       }
     } catch (err) {
@@ -1033,100 +857,6 @@ class ApiService {
   }
 
   // --------------------------------------------------------------------------
-  // ADMIN SEO / SITEMAP SERVICES
-  // --------------------------------------------------------------------------
-
-  async getSitemap(): Promise<{ success: boolean; payload?: SitemapInspectionPayload; error?: string }> {
-    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap`);
-      const data = await res.json();
-      if (res.ok && data.success) {
-        return { success: true, payload: data };
-      }
-      return { success: false, error: data.error || 'Failed to inspect live sitemap.xml.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Unable to load sitemap configuration.' };
-    }
-  }
-
-  async syncSitemap(): Promise<{ success: boolean; payload?: SitemapInspectionPayload & { syncedFiles?: string[] }; error?: string }> {
-    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap/sync`, { method: 'POST' });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        return { success: true, payload: data };
-      }
-      return { success: false, error: data.error || 'Failed to write static sitemap snapshot.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Static sitemap sync failed.' };
-    }
-  }
-
-  async updateSitemapRoute(
-    path: string,
-    updates: { enabled?: boolean; changefreq?: SitemapChangeFreq; priority?: string }
-  ): Promise<{ success: boolean; payload?: SitemapInspectionPayload; error?: string }> {
-    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap/config`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, ...updates })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        return { success: true, payload: data };
-      }
-      return { success: false, error: data.error || 'Failed to update route configuration.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Failed to update route configuration.' };
-    }
-  }
-
-  async addSitemapCustomRoute(route: {
-    path: string;
-    label: string;
-    changefreq: SitemapChangeFreq;
-    priority: string;
-    multilingual: boolean;
-    enabled: boolean;
-  }): Promise<{ success: boolean; payload?: SitemapInspectionPayload; error?: string }> {
-    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap/custom`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(route)
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        return { success: true, payload: data };
-      }
-      return { success: false, error: data.error || 'Unable to save custom route.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Unable to save custom route.' };
-    }
-  }
-
-  async deleteSitemapCustomRoute(id: string): Promise<{ success: boolean; payload?: SitemapInspectionPayload; error?: string }> {
-    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/seo/sitemap/custom/${encodeURIComponent(id)}`, {
-        method: 'DELETE'
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        return { success: true, payload: data };
-      }
-      return { success: false, error: data.error || 'Unable to remove custom route.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Unable to remove custom route.' };
-    }
-  }
-
-  // --------------------------------------------------------------------------
   // CMS SITE CONTENT SERVICES
   // --------------------------------------------------------------------------
 
@@ -1152,76 +882,9 @@ class ApiService {
     }
   }
 
-  async updateCmsContent(content: CmsSiteContent): Promise<{ success: boolean; content?: CmsSiteContent; error?: string }> {
-    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/cms/content`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(content)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success && data.content) {
-        try {
-          localStorage.setItem('xenon_cms_content', JSON.stringify(data.content));
-          window.dispatchEvent(new Event('xenon-cms-updated'));
-        } catch {}
-        return { success: true, content: data.content };
-      }
-      return { success: false, error: data.error || 'Failed to publish CMS changes.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Unable to publish CMS changes.' };
-    }
-  }
-
-  async resetCmsContent(): Promise<{ success: boolean; content?: CmsSiteContent; error?: string }> {
-    if (!this.getAuthToken()) return { success: false, error: 'Administrator sign-in required.' };
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/cms/content/reset`, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success && data.content) {
-        try {
-          localStorage.setItem('xenon_cms_content', JSON.stringify(data.content));
-          window.dispatchEvent(new Event('xenon-cms-updated'));
-        } catch {}
-        return { success: true, content: data.content };
-      }
-      return { success: false, error: data.error || 'Failed to reset CMS content.' };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Unable to reset CMS content.' };
-    }
-  }
-
   // --------------------------------------------------------------------------
-  // SECURITY & DATABASE AUDITING
+  // EMAIL NOTIFICATIONS
   // --------------------------------------------------------------------------
-
-  async getDatabaseStatus(): Promise<DatabaseStatus | null> {
-    if (!this.getAuthToken()) return null;
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/database/status`);
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch (err) {
-      console.warn('Error fetching database status:', err);
-    }
-    return null;
-  }
-
-  async getSecurityAuditLogs(): Promise<SecurityAuditLog[]> {
-    if (!this.getAuthToken()) return [];
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/security/audit-logs`);
-      if (res.ok) {
-        const data = await res.json();
-        return Array.isArray(data.logs) ? data.logs : [];
-      }
-    } catch (err) {
-      console.warn('Error fetching security audit logs:', err);
-    }
-    return [];
-  }
 
   async sendAppointmentEmail(
     appointment: any,
@@ -1251,98 +914,16 @@ class ApiService {
     }
   }
 
-  async getEmailLogs(): Promise<{
-    success: boolean;
-    senderEmail: string;
-    smtpConfigured: boolean;
-    logs: EmailDispatchLog[];
-    error?: string;
-  }> {
-    if (!this.getAuthToken()) {
-      return { success: false, senderEmail: '', smtpConfigured: false, logs: [], error: 'Admin sign-in required.' };
-    }
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/admin/email-logs`);
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) {
-        return {
-          success: true,
-          senderEmail: data.senderEmail || '',
-          smtpConfigured: Boolean(data.smtpConfigured),
-          logs: Array.isArray(data.logs) ? data.logs : []
-        };
-      }
-      return {
-        success: false,
-        senderEmail: '',
-        smtpConfigured: false,
-        logs: [],
-        error: data.error || 'Failed to inspect email dispatch logs.'
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        senderEmail: '',
-        smtpConfigured: false,
-        logs: [],
-        error: err?.message || 'Network error'
-      };
-    }
-  }
-
-  async sendAdminTestEmail(toEmail: string): Promise<{
-    success: boolean;
-    dispatched: boolean;
-    status?: string;
-    sender?: string;
-    messageId?: string;
-    error?: string;
-  }> {
-    if (!this.getAuthToken()) {
-      return { success: false, dispatched: false, error: 'Admin sign-in required.' };
-    }
-    try {
-      const res = await this.authFetch(`${this.baseUrl}/admin/email-test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ toEmail })
-      });
-      const data = await res.json().catch(() => ({}));
-      return {
-        success: Boolean(res.ok && data.success),
-        dispatched: Boolean(data.dispatched),
-        status: data.status,
-        sender: data.sender,
-        messageId: data.messageId,
-        error: data.error
-      };
-    } catch (err: any) {
-      return { success: false, dispatched: false, error: err?.message || 'Network error' };
-    }
-  }
-
-  async logSecurityEvent(event: string, actor: string, severity: 'info' | 'warning' | 'critical', details: string): Promise<void> {
-    if (!this.getAuthToken()) return;
-    try {
-      await this.authFetch(`${this.baseUrl}/security/audit-event`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event, actor, severity, details })
-      });
-    } catch {}
-  }
-
-  // Helper to keep sanitized local user cache in sync (never caches developer admin or credentials)
+  // Helper to keep sanitized local user cache in sync when offline PHI persistence is enabled
   private syncUserToLocalCaches(user: User): void {
+    if (!canPersistClientPhi()) {
+      return;
+    }
     const safeUser = stripSensitiveUserFields(user);
     try {
-      if (safeUser.role === 'developer') {
-        localStorage.removeItem('telemed_current_user');
-      } else {
-        localStorage.setItem('telemed_current_user', JSON.stringify(safeUser));
-      }
+      localStorage.setItem('telemed_current_user', JSON.stringify(safeUser));
       const cached = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
-      let list: User[] = cached ? JSON.parse(cached).map(stripSensitiveUserFields) : [];
+      const list: User[] = cached ? JSON.parse(cached).map(stripSensitiveUserFields) : [];
       const idx = list.findIndex(u => u.id === safeUser.id || u.username === safeUser.username);
       if (idx >= 0) {
         list[idx] = safeUser;

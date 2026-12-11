@@ -8,7 +8,8 @@ export type TabType =
   | 'hospitals'
   | 'locationMedevac'
   | 'records'
-  | 'developer'
+  | 'cmsAdmin'
+  | 'notFound'
   | 'offlineGuide'
   | 'labReports';
 
@@ -332,7 +333,7 @@ export interface UserHealthRecord {
 export interface User {
   id: string;
   username: string;
-  role: 'patient' | 'doctor' | 'developer';
+  role: 'patient' | 'doctor';
   full_name: string;
   phone: string;
   email: string;

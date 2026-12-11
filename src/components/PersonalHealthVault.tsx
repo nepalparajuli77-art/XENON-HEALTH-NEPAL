@@ -19,6 +19,13 @@ import {
 } from 'lucide-react';
 import { Language, User, UserHealthRecord, UserVitals } from '../types';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  canPersistClientPhi,
+  decryptWithPassphrase,
+  getMemoryVaultPassphrase,
+  isEncryptedVaultPayload,
+  persistClientPhiItem
+} from '../utils/clientVaultCrypto';
 
 interface PersonalHealthVaultProps {
   currentUser: User | null;
@@ -34,13 +41,15 @@ export const PersonalHealthVault: React.FC<PersonalHealthVaultProps> = ({
   const [activeTab, setActiveTab] = useState<'upload' | 'vitals' | 'records'>('upload');
   const [records, setRecords] = useState<UserHealthRecord[]>(() => {
     const userId = currentUser?.id || 'guest';
-    try {
-      const saved = localStorage.getItem(`xenon_health_vault_${userId}`);
-      if (saved) {
-        return JSON.parse(saved);
+    if (canPersistClientPhi()) {
+      try {
+        const saved = localStorage.getItem(`xenon_health_vault_${userId}`);
+        if (saved && !isEncryptedVaultPayload(saved)) {
+          return JSON.parse(saved);
+        }
+      } catch (e) {
+        console.warn(e);
       }
-    } catch (e) {
-      console.warn(e);
     }
     // Default initial mock record for demonstration
     return [
@@ -91,27 +100,44 @@ export const PersonalHealthVault: React.FC<PersonalHealthVaultProps> = ({
   const [previewModalRecord, setPreviewModalRecord] = useState<UserHealthRecord | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync with current user changes
+  // Sync with current user changes & decrypt AES-GCM vault if unlocked
   useEffect(() => {
     const userId = currentUser?.id || 'guest';
-    try {
-      const saved = localStorage.getItem(`xenon_health_vault_${userId}`);
-      if (saved) {
-        setRecords(JSON.parse(saved));
+    const loadVault = async () => {
+      if (!canPersistClientPhi()) return;
+      try {
+        const saved = localStorage.getItem(`xenon_health_vault_${userId}`);
+        if (!saved) return;
+        if (isEncryptedVaultPayload(saved)) {
+          const passphrase = getMemoryVaultPassphrase();
+          if (passphrase) {
+            const plain = await decryptWithPassphrase(saved, passphrase);
+            if (plain) {
+              setRecords(JSON.parse(plain));
+            }
+          }
+        } else {
+          setRecords(JSON.parse(saved));
+        }
+      } catch (e) {
+        console.warn(e);
       }
-    } catch (e) {
-      console.warn(e);
-    }
+    };
+    loadVault();
+
+    const handleSharedChange = () => {
+      if (!canPersistClientPhi()) {
+        setRecords([]);
+      }
+    };
+    window.addEventListener('xenon-shared-device-changed', handleSharedChange);
+    return () => window.removeEventListener('xenon-shared-device-changed', handleSharedChange);
   }, [currentUser?.id]);
 
   const saveRecordsToStorage = (updated: UserHealthRecord[]) => {
     setRecords(updated);
     const userId = currentUser?.id || 'guest';
-    try {
-      localStorage.setItem(`xenon_health_vault_${userId}`, JSON.stringify(updated));
-    } catch (e) {
-      console.warn(e);
-    }
+    persistClientPhiItem(`xenon_health_vault_${userId}`, updated);
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -269,8 +295,8 @@ export const PersonalHealthVault: React.FC<PersonalHealthVaultProps> = ({
       onUpdateUserVitals(vitalsData);
     }
 
-    // Persist to user profile in localStorage
-    if (currentUser) {
+    // Persist to user profile in localStorage only when offline PHI storage is allowed
+    if (currentUser && canPersistClientPhi()) {
       try {
         const updatedUser = { ...currentUser, vitals: vitalsData };
         localStorage.setItem('telemed_current_user', JSON.stringify(updatedUser));
@@ -288,9 +314,9 @@ export const PersonalHealthVault: React.FC<PersonalHealthVaultProps> = ({
     const ampm = hours >= 12 ? 'PM' : 'AM';
     const hour12 = hours % 12 || 12;
 
-    // Also add to telemed_vitals_logs
+    // Also add to telemed_vitals_logs when offline PHI storage is enabled
     try {
-      const savedLogs = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+      const savedLogs = canPersistClientPhi() ? localStorage.getItem(`telemed_vitals_logs_${userId}`) : null;
       const parsedLogs = savedLogs ? JSON.parse(savedLogs) : [];
       const newLogPoint = {
         id: `vital_${Date.now()}`,
@@ -308,7 +334,9 @@ export const PersonalHealthVault: React.FC<PersonalHealthVaultProps> = ({
         notes: 'Updated via Health Vault'
       };
       const updatedLogs = [...parsedLogs, newLogPoint];
-      localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updatedLogs));
+      if (canPersistClientPhi()) {
+        localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updatedLogs));
+      }
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(

@@ -14,7 +14,6 @@ import {
   PhoneCall,
   Search,
   ShieldCheck,
-  Code,
   User,
   FileText,
   KeyRound,
@@ -76,7 +75,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   const isDoctor = currentUser?.role === 'doctor';
-  const isDeveloper = currentUser?.role === 'developer';
   const isPatient = currentUser?.role === 'patient';
 
   // Active module title & breadcrumb
@@ -127,11 +125,6 @@ export const Navbar: React.FC<NavbarProps> = ({
         return {
           title: language === 'np' ? 'ल्याब तथा रेडियोलोजी' : 'Diagnostic Lab & Imaging Archive',
           subtitle: 'Biochemistry, Pathology & AI Summaries'
-        };
-      case 'developer':
-        return {
-          title: 'Developer & Admin Console',
-          subtitle: 'System Telemetry, Doctor Verification & Audit'
         };
       default:
         return {
@@ -245,7 +238,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-black/[0.04] hover:bg-black/[0.07] dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-900 dark:text-white border border-black/[0.04] dark:border-white/[0.06] transition-all cursor-pointer"
                 >
                   <div className="w-6 h-6 rounded-full bg-[#1C1C1E] dark:bg-white text-white dark:text-slate-900 flex items-center justify-center text-xs font-bold shadow-xs">
-                    {isDoctor ? <Stethoscope className="w-3.5 h-3.5" /> : isDeveloper ? <Code className="w-3.5 h-3.5" /> : currentUser.full_name.charAt(0)}
+                    {isDoctor ? <Stethoscope className="w-3.5 h-3.5" /> : currentUser.full_name.charAt(0)}
                   </div>
                   <div className="text-left hidden sm:block">
                     <div className="text-xs font-bold truncate max-w-[110px]">
@@ -282,19 +275,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                         >
                           <Stethoscope className="w-3.5 h-3.5 text-blue-600" />
                           <span>Clinical Workspace &amp; Queue</span>
-                        </button>
-                      )}
-
-                      {isDeveloper && (
-                        <button
-                          onClick={() => {
-                            setUserDropdownOpen(false);
-                            setCurrentTab('developer');
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors text-left font-bold"
-                        >
-                          <Code className="w-3.5 h-3.5" />
-                          <span>Admin Console</span>
                         </button>
                       )}
 
@@ -424,29 +404,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <KeyRound className="w-4 h-4" />
                 <span>Practitioner PIN &amp; Settings</span>
-              </button>
-            </>
-          ) : isDeveloper ? (
-            <>
-              <button
-                onClick={() => {
-                  setCurrentTab('developer');
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900"
-              >
-                <Code className="w-4 h-4" />
-                <span>Dev Console &amp; Admin Ops</span>
-              </button>
-              <button
-                onClick={() => {
-                  setCurrentTab('xenon');
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Xenon AI Test Sandbox</span>
               </button>
             </>
           ) : isPatient ? (

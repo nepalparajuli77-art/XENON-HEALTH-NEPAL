@@ -20,7 +20,7 @@ import type {
   SitemapInspectionPayload,
   SitemapRouteEntry
 } from '../types';
-import { api } from '../services/api';
+import { cmsApi } from '../cms/cmsApi';
 
 interface SitemapConsoleTabViewProps {
   showToast: (msg: string) => void;
@@ -71,11 +71,11 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
     setLoading(true);
     setError(null);
     try {
-      const res = await api.getSitemap();
-      if (!res.success || !res.payload) {
-        throw new Error(res.error || 'Failed to inspect live sitemap.xml.');
+      const res = await cmsApi.getSitemap();
+      if (!res.success) {
+        throw new Error('Failed to inspect live sitemap.xml.');
       }
-      setPayload(res.payload);
+      setPayload(res);
     } catch (err: any) {
       setError(err?.message || 'Unable to load sitemap configuration.');
     } finally {
@@ -90,12 +90,12 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
   const handleSyncStatic = async () => {
     setSyncing(true);
     try {
-      const res = await api.syncSitemap();
-      if (!res.success || !res.payload) {
-        throw new Error(res.error || 'Failed to write static sitemap snapshot.');
+      const res = await cmsApi.syncSitemap();
+      if (!res.success) {
+        throw new Error('Failed to write static sitemap snapshot.');
       }
-      setPayload(res.payload);
-      showToast(`Synced ${res.payload.syncedFiles?.join(', ') || 'public/sitemap.xml'} (${res.payload.stats?.enabledUrls || 0} URLs)`);
+      setPayload(res);
+      showToast(`Synced ${res.syncedFiles?.join(', ') || 'public/sitemap.xml'} (${res.stats?.enabledUrls || 0} URLs)`);
     } catch (err: any) {
       showToast(err?.message || 'Static sitemap sync failed.');
     } finally {
@@ -133,11 +133,11 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
   ) => {
     setBusyPath(entry.path);
     try {
-      const res = await api.updateSitemapRoute(entry.path, updates);
-      if (!res.success || !res.payload) {
-        throw new Error(res.error || 'Failed to update route configuration.');
+      const res = await cmsApi.updateSitemapRoute(entry.path, updates);
+      if (!res.success) {
+        throw new Error('Failed to update route configuration.');
       }
-      setPayload(res.payload);
+      setPayload(res);
       showToast(`Updated SEO metadata for ${entry.path}`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to update route configuration.');
@@ -156,14 +156,14 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
       return;
     }
     const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-    if (normalized.startsWith('/developer') || normalized.startsWith('/api')) {
-      setCustomFormError('Private routes (/developer, /api) are excluded from search indexation.');
+    if (normalized.startsWith('/cms') || normalized.startsWith('/api')) {
+      setCustomFormError('Private routes (/cms, /api) are excluded from search indexation.');
       return;
     }
 
     setSavingCustom(true);
     try {
-      const res = await api.addSitemapCustomRoute({
+      const res = await cmsApi.addSitemapCustomRoute({
         path: normalized,
         label: customLabel.trim() || normalized,
         changefreq: customChangefreq,
@@ -171,10 +171,10 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
         multilingual: customMultilingual,
         enabled: true
       });
-      if (!res.success || !res.payload) {
-        throw new Error(res.error || 'Unable to save custom route.');
+      if (!res.success) {
+        throw new Error('Unable to save custom route.');
       }
-      setPayload(res.payload);
+      setPayload(res);
       setCustomPath('');
       setCustomLabel('');
       setShowAddForm(false);
@@ -189,11 +189,11 @@ export const SitemapConsoleTabView: React.FC<SitemapConsoleTabViewProps> = ({ sh
   const handleDeleteCustomRoute = async (entry: SitemapRouteEntry) => {
     setBusyPath(entry.path);
     try {
-      const res = await api.deleteSitemapCustomRoute(entry.id);
-      if (!res.success || !res.payload) {
-        throw new Error(res.error || 'Unable to remove custom route.');
+      const res = await cmsApi.deleteSitemapCustomRoute(entry.id);
+      if (!res.success) {
+        throw new Error('Unable to remove custom route.');
       }
-      setPayload(res.payload);
+      setPayload(res);
       showToast(`Removed ${entry.path} from sitemap.`);
     } catch (err: any) {
       showToast(err?.message || 'Unable to remove custom route.');

@@ -31,6 +31,7 @@ import { t, INITIAL_HOSPITALS } from '../data/mockData';
 import { NEPAL_77_DISTRICTS, NEPAL_PROVINCES, getDistrictHospitalByDistrictName } from '../data/nepal77Hospitals';
 import { addActivityLog } from '../data/activityService';
 import { api } from '../services/api';
+import { canPersistClientPhi } from '../utils/clientVaultCrypto';
 
 interface DoctorPortalViewProps {
   doctors: Doctor[];
@@ -68,7 +69,7 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
   onDoctorLoginSuccess
 }) => {
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(() => {
-    if (!api.getAuthToken() || currentUser?.role !== 'doctor') {
+    if (!api.getAuthToken() || currentUser?.role !== 'doctor' || !canPersistClientPhi()) {
       return null;
     }
     try {
@@ -133,9 +134,11 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
         setSelectedDoctor(verifiedDoc);
         setDoctorToAuth(null);
         setPinError('');
-        try {
-          localStorage.setItem('xenon_logged_doctor_id', verifiedDoc.id);
-        } catch {}
+        if (canPersistClientPhi()) {
+          try {
+            localStorage.setItem('xenon_logged_doctor_id', verifiedDoc.id);
+          } catch {}
+        }
 
         addActivityLog({
           actorType: 'doctor',
@@ -189,9 +192,11 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
         setSelectedDoctor(verifiedDoc);
         setDoctorToAuth(null);
         setPinClaimMode(false);
-        try {
-          localStorage.setItem('xenon_logged_doctor_id', verifiedDoc.id);
-        } catch {}
+        if (canPersistClientPhi()) {
+          try {
+            localStorage.setItem('xenon_logged_doctor_id', verifiedDoc.id);
+          } catch {}
+        }
         if (onDoctorLoginSuccess) {
           onDoctorLoginSuccess(verifiedDoc, res.user);
         }

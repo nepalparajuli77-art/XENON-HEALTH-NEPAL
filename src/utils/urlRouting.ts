@@ -11,7 +11,7 @@ export const TAB_ROUTE_MAP: Record<string, string> = {
   emergency: '/emergency',
   offlineGuide: '/altitude',
   locationMedevac: '/location-medevac',
-  developer: '/developer'
+  cmsAdmin: '/cms/admin'
 };
 
 export const ROUTE_TAB_MAP: Record<string, string> = {
@@ -29,7 +29,8 @@ export const ROUTE_TAB_MAP: Record<string, string> = {
   'offline-guide': 'offlineGuide',
   'location-medevac': 'locationMedevac',
   map: 'locationMedevac',
-  developer: 'developer'
+  'cms/admin': 'cmsAdmin',
+  cms: 'cmsAdmin'
 };
 
 export interface ParsedUrlState {
@@ -66,7 +67,9 @@ export function parseCurrentUrl(): ParsedUrlState {
   // 1. Resolve Tab from Pathname or Hash or Search Params
   let detectedTab: string | null = null;
 
-  if (pathname && ROUTE_TAB_MAP[pathname]) {
+  if (pathname === 'developer' || pathname.startsWith('developer/')) {
+    detectedTab = 'notFound';
+  } else if (pathname && ROUTE_TAB_MAP[pathname]) {
     detectedTab = ROUTE_TAB_MAP[pathname];
   } else if (hash && ROUTE_TAB_MAP[hash]) {
     detectedTab = ROUTE_TAB_MAP[hash];
@@ -125,8 +128,10 @@ export function getTabDocumentTitle(tab: string, language: Language = 'en'): str
       return isNp ? 'हिमाली प्राथमिक उपचार गाइड | XENON HEALTH' : 'Altitude Sickness First Aid Guide | XENON HEALTH';
     case 'locationMedevac':
       return isNp ? 'लाइभ जीपीएस अस्पताल र उद्धार नक्सा | XENON HEALTH' : 'Live GPS Hospital & Medevac Map | XENON HEALTH';
-    case 'developer':
-      return 'System Operations Console | XENON HEALTH';
+    case 'cmsAdmin':
+      return 'XENON Admin Console | XENON HEALTH';
+    case 'notFound':
+      return 'Page Not Found | XENON HEALTH';
     default:
       return 'XENON HEALTH – AI Telemedicine & Doctors Nepal';
   }
@@ -174,8 +179,10 @@ export function getTabMetaDescription(tab: string, language: Language = 'en'): s
       return isNp
         ? 'रगत परीक्षण, एक्स-रे, एमआरआई तथा प्रयोगशाला रिपोर्टहरू सुरक्षित रूपमा भण्डारण र विश्लेषण गर्नुहोस्।'
         : 'Store, organize, and review blood panels, X-ray, MRI, and diagnostic lab reports securely with your Xenon Health profile.';
-    case 'developer':
-      return 'Restricted system operations, security audit logs, and registry administration console for XENON HEALTH.';
+    case 'cmsAdmin':
+      return 'Restricted clinical governance and content management console for XENON HEALTH.';
+    case 'notFound':
+      return 'The requested page does not exist on XENON HEALTH.';
     case 'xenon':
     default:
       return isNp
@@ -230,15 +237,19 @@ export function syncUrlWithState(
   if (options?.authMode) {
     urlParams.set('auth', options.authMode);
   }
-  if (options?.lang && options.lang !== 'en' && tab !== 'developer') {
+  if (options?.lang && options.lang !== 'en' && tab !== 'cmsAdmin' && tab !== 'notFound') {
     urlParams.set('lang', options.lang);
   }
 
   const queryString = urlParams.toString();
-  const targetUrl = queryString ? `${basePath}?${queryString}` : basePath;
+  const targetUrl = tab === 'notFound'
+    ? window.location.pathname
+    : queryString
+    ? `${basePath}?${queryString}`
+    : basePath;
 
   const currentPathWithSearch = window.location.pathname + window.location.search;
-  if (currentPathWithSearch !== targetUrl) {
+  if (tab !== 'notFound' && currentPathWithSearch !== targetUrl) {
     try {
       if (options?.replace) {
         window.history.replaceState({ tab }, '', targetUrl);
@@ -250,7 +261,7 @@ export function syncUrlWithState(
     }
   }
 
-  const activeLang: Language = tab === 'developer' ? 'en' : options?.lang || 'en';
+  const activeLang: Language = tab === 'cmsAdmin' || tab === 'notFound' ? 'en' : options?.lang || 'en';
   document.documentElement.lang = activeLang === 'np' ? 'ne' : 'en';
 
   const docTitle = getTabDocumentTitle(tab, activeLang);
@@ -262,7 +273,7 @@ export function syncUrlWithState(
       ? `/hospitals?hospital=${encodeURIComponent(options.hospitalId)}`
       : basePath;
   const canonicalUrl = `${window.location.origin}${canonicalPath}`;
-  const isNoIndex = tab === 'developer' || Boolean(options?.authMode);
+  const isNoIndex = tab === 'cmsAdmin' || tab === 'notFound' || Boolean(options?.authMode);
   const robotsValue = isNoIndex
     ? 'noindex, nofollow, noarchive'
     : 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1';
@@ -296,7 +307,7 @@ export function syncUrlWithState(
   upsertHeadLink('canonical', canonicalUrl);
   const altJoin = canonicalUrl.includes('?') ? '&' : '?';
   upsertHeadLink('alternate', `${canonicalUrl}${altJoin}lang=en`, 'en');
-  if (tab !== 'developer') {
+  if (tab !== 'cmsAdmin' && tab !== 'notFound') {
     upsertHeadLink('alternate', `${canonicalUrl}${altJoin}lang=np`, 'ne');
   }
   upsertHeadLink('alternate', canonicalUrl, 'x-default');

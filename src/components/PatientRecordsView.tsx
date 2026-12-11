@@ -37,6 +37,11 @@ import { GoogleCalendarView } from './GoogleCalendarView';
 import { createCalendarAppointmentEvent } from '../services/calendarService';
 import { triggerHaptic } from '../utils/haptics';
 import { api } from '../services/api';
+import {
+  isSharedDeviceMode,
+  setSharedDeviceMode,
+  setMemoryVaultPassphrase
+} from '../utils/clientVaultCrypto';
 
 interface PatientRecordsViewProps {
   appointments: Appointment[];
@@ -90,6 +95,13 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
   });
 
   const [showPrivacySettings, setShowPrivacySettings] = useState<boolean>(false);
+  const [sharedDevice, setSharedDevice] = useState<boolean>(() => isSharedDeviceMode());
+
+  React.useEffect(() => {
+    const syncShared = () => setSharedDevice(isSharedDeviceMode());
+    window.addEventListener('xenon-shared-device-changed', syncShared);
+    return () => window.removeEventListener('xenon-shared-device-changed', syncShared);
+  }, []);
 
   const handleUnlock = () => {
     setIsUnlocked(true);
@@ -98,6 +110,7 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
 
   const handleLockNow = () => {
     setIsUnlocked(false);
+    setMemoryVaultPassphrase(null);
     sessionStorage.removeItem('telemed_records_unlocked');
   };
 
@@ -108,6 +121,7 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
       sessionStorage.setItem('telemed_records_unlocked', 'true');
     } else {
       setIsUnlocked(false);
+      setMemoryVaultPassphrase(null);
       sessionStorage.removeItem('telemed_records_unlocked');
     }
   };
@@ -327,6 +341,30 @@ export const PatientRecordsView: React.FC<PatientRecordsViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {/* Shared Device Offline Opt-Out Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                const next = !sharedDevice;
+                setSharedDevice(next);
+                setSharedDeviceMode(next);
+              }}
+              title="This is a shared device (disable offline PHI storage)"
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                sharedDevice
+                  ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800'
+                  : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>
+                {sharedDevice
+                  ? language === 'np' ? 'साझा उपकरण: अफलाइन बन्द' : 'Shared Device (No Cache)'
+                  : language === 'np' ? 'साझा उपकरण मोड' : 'Shared Device'}
+              </span>
+            </button>
+
             {/* Privacy Lock Status Indicator & Controls */}
             {isPrivacyEnabled ? (
               <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700">

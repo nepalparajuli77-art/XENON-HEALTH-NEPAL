@@ -33,10 +33,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isEmailVerified() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'nepal.parajuli.77@gmail.com'
-      );
+      return isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isDoctor() {
@@ -51,7 +48,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
-        && data.role in ['patient', 'doctor', 'developer', 'paramedic']
+        && data.role in ['patient', 'doctor', 'paramedic']
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
         && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 500))
         && (!('district' in data) || (data.district is string && data.district.size() <= 100))

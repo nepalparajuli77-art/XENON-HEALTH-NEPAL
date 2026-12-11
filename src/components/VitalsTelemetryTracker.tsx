@@ -53,6 +53,7 @@ import {
   evaluateTemperature
 } from '../utils/vitalsEvaluator';
 import { HealthAppSyncHub } from './HealthAppSyncHub';
+import { canPersistClientPhi } from '../utils/clientVaultCrypto';
 
 export type { VitalLogPoint };
 
@@ -174,35 +175,44 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
 
   // Checklist state
   const [checklist, setChecklist] = useState<VitalChecklistItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(`telemed_vitals_checklist_${userId}`);
-      if (saved) {
-        return JSON.parse(saved);
+    if (canPersistClientPhi()) {
+      try {
+        const saved = localStorage.getItem(`telemed_vitals_checklist_${userId}`);
+        if (saved) {
+          return JSON.parse(saved);
+        }
+      } catch {
+        // fallback
       }
-    } catch {
-      // fallback
     }
     return INITIAL_CHECKLIST;
   });
 
   // Vitals logs state
   const [logs, setLogs] = useState<VitalLogPoint[]>(() => {
-    try {
-      const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-      if (saved !== null) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed;
+    if (canPersistClientPhi()) {
+      try {
+        const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+        if (saved !== null) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            return parsed;
+          }
         }
+      } catch {
+        // fallback
       }
-    } catch {
-      // fallback
     }
     return generateInitialLogs(userId);
   });
 
   // Sync state if currentUser/userId changes
   useEffect(() => {
+    if (!canPersistClientPhi()) {
+      setChecklist(INITIAL_CHECKLIST);
+      setLogs(generateInitialLogs(userId));
+      return;
+    }
     try {
       const savedChecklist = localStorage.getItem(`telemed_vitals_checklist_${userId}`);
       if (savedChecklist) {
@@ -231,6 +241,7 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
 
   useEffect(() => {
     const handleVitalsSynced = () => {
+      if (!canPersistClientPhi()) return;
       try {
         const savedLogs = localStorage.getItem(`telemed_vitals_logs_${userId}`);
         if (savedLogs) {
@@ -241,8 +252,18 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
         }
       } catch {}
     };
+    const handleSharedChange = () => {
+      if (!canPersistClientPhi()) {
+        setChecklist(INITIAL_CHECKLIST);
+        setLogs(generateInitialLogs(userId));
+      }
+    };
     window.addEventListener('xenon-vitals-updated', handleVitalsSynced);
-    return () => window.removeEventListener('xenon-vitals-updated', handleVitalsSynced);
+    window.addEventListener('xenon-shared-device-changed', handleSharedChange);
+    return () => {
+      window.removeEventListener('xenon-vitals-updated', handleVitalsSynced);
+      window.removeEventListener('xenon-shared-device-changed', handleSharedChange);
+    };
   }, [userId]);
 
   // Modal for new manual vitals entry / editing
@@ -284,10 +305,12 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
       const updated = prev.map((item) =>
         item.id === id ? { ...item, completed: !item.completed } : item
       );
-      try {
-        localStorage.setItem(`telemed_vitals_checklist_${userId}`, JSON.stringify(updated));
-      } catch (e) {
-        console.warn('Failed to save checklist:', e);
+      if (canPersistClientPhi()) {
+        try {
+          localStorage.setItem(`telemed_vitals_checklist_${userId}`, JSON.stringify(updated));
+        } catch (e) {
+          console.warn('Failed to save checklist:', e);
+        }
       }
       return updated;
     });
@@ -299,10 +322,12 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
     triggerHaptic('warning');
     setChecklist((prev) => {
       const updated = prev.filter((item) => item.id !== id);
-      try {
-        localStorage.setItem(`telemed_vitals_checklist_${userId}`, JSON.stringify(updated));
-      } catch (err) {
-        console.warn('Failed to delete checklist item:', err);
+      if (canPersistClientPhi()) {
+        try {
+          localStorage.setItem(`telemed_vitals_checklist_${userId}`, JSON.stringify(updated));
+        } catch (err) {
+          console.warn('Failed to delete checklist item:', err);
+        }
       }
       return updated;
     });
@@ -313,10 +338,12 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
     triggerHaptic('medium');
     const resetList = checklist.map((item) => ({ ...item, completed: false }));
     setChecklist(resetList);
-    try {
-      localStorage.setItem(`telemed_vitals_checklist_${userId}`, JSON.stringify(resetList));
-    } catch (e) {
-      console.warn('Failed to reset checklist:', e);
+    if (canPersistClientPhi()) {
+      try {
+        localStorage.setItem(`telemed_vitals_checklist_${userId}`, JSON.stringify(resetList));
+      } catch (e) {
+        console.warn('Failed to reset checklist:', e);
+      }
     }
     showToast(language === 'np' ? 'आजको चेकलिस्ट रिसेट गरियो।' : 'Checklist reset for today.');
   };
@@ -347,10 +374,12 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
 
     const updated = [...checklist, newItem];
     setChecklist(updated);
-    try {
-      localStorage.setItem(`telemed_vitals_checklist_${userId}`, JSON.stringify(updated));
-    } catch (err) {
-      console.warn('Failed to save custom goal:', err);
+    if (canPersistClientPhi()) {
+      try {
+        localStorage.setItem(`telemed_vitals_checklist_${userId}`, JSON.stringify(updated));
+      } catch (err) {
+        console.warn('Failed to save custom goal:', err);
+      }
     }
     setNewGoalTitle('');
     setIsGoalModalOpen(false);
@@ -571,10 +600,12 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
     updatedLogs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
     setLogs(updatedLogs);
-    try {
-      localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updatedLogs));
-    } catch (err) {
-      console.warn('Failed to persist vitals logs:', err);
+    if (canPersistClientPhi()) {
+      try {
+        localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updatedLogs));
+      } catch (err) {
+        console.warn('Failed to persist vitals logs:', err);
+      }
     }
 
     // Synchronize to user profile vitals
@@ -596,8 +627,8 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
       onUpdateUserVitals(updatedUserVitals);
     }
 
-    // Save in user profile in localStorage
-    if (currentUser) {
+    // Save in user profile in localStorage only when offline PHI storage is allowed
+    if (currentUser && canPersistClientPhi()) {
       try {
         const updatedUser = { ...currentUser, vitals: updatedUserVitals };
         localStorage.setItem('telemed_current_user', JSON.stringify(updatedUser));
@@ -629,10 +660,12 @@ export const VitalsTelemetryTracker: React.FC<VitalsTrackerProps> = ({
     triggerHaptic('warning');
     const updated = logs.filter((l) => l.id !== id);
     setLogs(updated);
-    try {
-      localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updated));
-    } catch (err) {
-      console.warn('Failed to delete log:', err);
+    if (canPersistClientPhi()) {
+      try {
+        localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(updated));
+      } catch (err) {
+        console.warn('Failed to delete log:', err);
+      }
     }
     showToast(language === 'np' ? 'रेकर्ड हटाइयो।' : 'Checkpoint record removed.');
   };

@@ -1,0 +1,9 @@
+# Protect critical security, database rules, and admin routes with mandatory code review
+/firestore.rules @owner
+/server.ts @owner
+/server/ @owner
+/src/middleware/ @owner
+/src/cms/ @owner
+/.github/ @owner
+/.githooks/ @owner
+/SECURITY.md @owner

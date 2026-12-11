@@ -1,6 +1,7 @@
 import { Appointment, ChatMessage, SyncStatus } from '../types';
 import { addActivityLog } from '../data/activityService';
 import { api } from './api';
+import { canPersistClientPhi } from '../utils/clientVaultCrypto';
 
 const PENDING_APPOINTMENTS_KEY = 'telemed_pending_appointments';
 const PENDING_MESSAGES_KEY = 'telemed_pending_messages';
@@ -46,6 +47,7 @@ export function setSimulatedOffline(simulated: boolean) {
 }
 
 export function getPendingAppointments(): Appointment[] {
+  if (!canPersistClientPhi()) return [];
   try {
     const raw = localStorage.getItem(PENDING_APPOINTMENTS_KEY);
     return raw ? JSON.parse(raw) : [];
@@ -55,6 +57,10 @@ export function getPendingAppointments(): Appointment[] {
 }
 
 export function savePendingAppointments(apts: Appointment[]) {
+  if (!canPersistClientPhi()) {
+    notifyListeners();
+    return;
+  }
   try {
     localStorage.setItem(PENDING_APPOINTMENTS_KEY, JSON.stringify(apts));
   } catch (e) {
@@ -95,6 +101,7 @@ export function queueAppointmentForSync(appointment: Appointment): Appointment {
 }
 
 export function getPendingMessages(): ChatMessage[] {
+  if (!canPersistClientPhi()) return [];
   try {
     const raw = localStorage.getItem(PENDING_MESSAGES_KEY);
     return raw ? JSON.parse(raw) : [];
@@ -104,6 +111,10 @@ export function getPendingMessages(): ChatMessage[] {
 }
 
 export function savePendingMessages(msgs: ChatMessage[]) {
+  if (!canPersistClientPhi()) {
+    notifyListeners();
+    return;
+  }
   try {
     localStorage.setItem(PENDING_MESSAGES_KEY, JSON.stringify(msgs));
   } catch (e) {
@@ -193,18 +204,20 @@ export async function pushPendingQueueToDatabase(): Promise<{
     }
 
     // Mark stored appointments in telemed_appointments as synced
-    try {
-      const rawStoredApts = localStorage.getItem('telemed_appointments');
-      if (rawStoredApts) {
-        const storedApts: Appointment[] = JSON.parse(rawStoredApts);
-        const pendingIds = new Set(pendingApts.map((a) => a.id));
-        const updatedStoredApts = storedApts.map((a) =>
-          pendingIds.has(a.id) ? { ...a, synced: true } : a
-        );
-        localStorage.setItem('telemed_appointments', JSON.stringify(updatedStoredApts));
+    if (canPersistClientPhi()) {
+      try {
+        const rawStoredApts = localStorage.getItem('telemed_appointments');
+        if (rawStoredApts) {
+          const storedApts: Appointment[] = JSON.parse(rawStoredApts);
+          const pendingIds = new Set(pendingApts.map((a) => a.id));
+          const updatedStoredApts = storedApts.map((a) =>
+            pendingIds.has(a.id) ? { ...a, synced: true } : a
+          );
+          localStorage.setItem('telemed_appointments', JSON.stringify(updatedStoredApts));
+        }
+      } catch (e) {
+        console.warn('Failed to update synced flags in telemed_appointments:', e);
       }
-    } catch (e) {
-      console.warn('Failed to update synced flags in telemed_appointments:', e);
     }
 
     // Clear pending queues

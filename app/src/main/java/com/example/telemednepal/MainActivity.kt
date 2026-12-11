@@ -83,6 +83,19 @@ fun TelemedMainApp(viewModel: TelemedViewModel) {
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    DisposableEffect(currentTab) {
+        val activity = context as? ComponentActivity
+        if (currentTab == AppTab.RECORDS) {
+            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.systemBars,

@@ -1,4 +1,5 @@
 import { triggerHaptic } from '../utils/haptics';
+import { canPersistClientPhi } from '../utils/clientVaultCrypto';
 
 export interface BackupSnapshot {
   id: string;
@@ -42,6 +43,9 @@ function sanitizeSensitiveBackupPayload(key: string, rawVal: string | null): str
  * Capture a complete snapshot of all Xenon Telemedicine keys in localStorage
  */
 export const captureBackupSnapshot = (actionType: string, summary: string): BackupSnapshot | null => {
+  if (!canPersistClientPhi()) {
+    return null;
+  }
   try {
     const keysToBackup = [
       'xenon_users',
@@ -50,7 +54,6 @@ export const captureBackupSnapshot = (actionType: string, summary: string): Back
       'telemed_appointments',
       'telemed_prescriptions',
       'xenon_custom_lab_reports',
-      'telemed_privacy_pin',
       'telemed_privacy_lock_enabled',
       'xenon_dynamic_activity_logs'
     ];
@@ -125,6 +128,9 @@ export const getBackupHistory = (): BackupSnapshot[] => {
  * Restore state from a specific backup snapshot
  */
 export const restoreFromSnapshot = (snapshot: BackupSnapshot): boolean => {
+  if (!canPersistClientPhi()) {
+    return false;
+  }
   try {
     triggerHaptic('medium');
     Object.entries(snapshot.data).forEach(([key, val]) => {

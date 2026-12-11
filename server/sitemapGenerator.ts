@@ -157,7 +157,14 @@ export function isDisallowedSitemapPath(rawPath: string): boolean {
   const normalized = String(rawPath || '').trim().toLowerCase();
   if (!normalized.startsWith('/')) return true;
   if (normalized.startsWith('//')) return true;
-  if (normalized === '/developer' || normalized.startsWith('/developer/') || normalized.startsWith('/developer?')) {
+  if (
+    normalized === '/developer' ||
+    normalized.startsWith('/developer/') ||
+    normalized.startsWith('/developer?') ||
+    normalized === '/cms' ||
+    normalized.startsWith('/cms/') ||
+    normalized.startsWith('/cms?')
+  ) {
     return true;
   }
   if (normalized === '/api' || normalized.startsWith('/api/')) {

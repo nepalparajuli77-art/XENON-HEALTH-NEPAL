@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
+import { getRuntimeSecret } from '../../server/runtimeSecrets';
 
-export type AuthRole = 'patient' | 'doctor' | 'developer';
+export type AuthRole = 'patient' | 'doctor';
 
 export interface SessionPayload {
   sub: string;
@@ -17,18 +18,28 @@ export interface AuthenticatedRequest extends Request {
   session?: SessionPayload;
 }
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
+const SESSION_SECRET = getRuntimeSecret('SESSION_SECRET');
+const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours absolute lifetime
+const PATIENT_IDLE_MS = 30 * 60 * 1000; // 30 minutes
+const DOCTOR_IDLE_MS = 15 * 60 * 1000; // 15 minutes
+
 const revokedTokens = new Map<string, number>();
+const lastActiveByJti = new Map<string, number>();
 
 setInterval(() => {
-  const nowSec = Math.floor(Date.now() / 1000);
+  const now = Date.now();
+  const nowSec = Math.floor(now / 1000);
   for (const [jti, exp] of revokedTokens.entries()) {
     if (nowSec > exp) {
       revokedTokens.delete(jti);
     }
   }
-}, 5 * 60 * 1000);
+  for (const [jti, lastActive] of lastActiveByJti.entries()) {
+    if (now - lastActive > SESSION_TTL_SECONDS * 1000) {
+      lastActiveByJti.delete(jti);
+    }
+  }
+}, 5 * 60 * 1000).unref();
 
 function base64UrlEncode(input: Buffer | string): string {
   const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
@@ -53,6 +64,7 @@ export function issueSessionToken(params: {
   doctorId?: string;
 }): { token: string; expiresAt: number } {
   const nowSec = Math.floor(Date.now() / 1000);
+  const jti = crypto.randomBytes(16).toString('hex');
   const payload: SessionPayload = {
     sub: params.userId,
     username: params.username,
@@ -60,9 +72,10 @@ export function issueSessionToken(params: {
     ...(params.doctorId ? { doctorId: params.doctorId } : {}),
     iat: nowSec,
     exp: nowSec + SESSION_TTL_SECONDS,
-    jti: crypto.randomBytes(16).toString('hex')
+    jti
   };
 
+  lastActiveByJti.set(jti, Date.now());
   const encodedPayload = base64UrlEncode(JSON.stringify(payload));
   const signature = signSegment(encodedPayload);
   return {
@@ -92,12 +105,23 @@ export function verifySessionToken(token: string | null | undefined): SessionPay
     if (!decoded || typeof decoded.sub !== 'string' || typeof decoded.role !== 'string' || typeof decoded.exp !== 'number') {
       return null;
     }
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowMs = Date.now();
+    const nowSec = Math.floor(nowMs / 1000);
     if (decoded.exp <= nowSec) {
       return null;
     }
     if (decoded.jti && revokedTokens.has(decoded.jti)) {
       return null;
+    }
+    if (decoded.jti) {
+      const idleLimit = decoded.role === 'doctor' ? DOCTOR_IDLE_MS : PATIENT_IDLE_MS;
+      const lastActive = lastActiveByJti.get(decoded.jti);
+      if (lastActive && nowMs - lastActive > idleLimit) {
+        revokedTokens.set(decoded.jti, decoded.exp);
+        lastActiveByJti.delete(decoded.jti);
+        return null;
+      }
+      lastActiveByJti.set(decoded.jti, nowMs);
     }
     return decoded;
   } catch {
@@ -109,6 +133,7 @@ export function revokeSessionToken(token: string | null | undefined): boolean {
   const verified = verifySessionToken(token);
   if (!verified || !verified.jti) return false;
   revokedTokens.set(verified.jti, verified.exp);
+  lastActiveByJti.delete(verified.jti);
   return true;
 }
 

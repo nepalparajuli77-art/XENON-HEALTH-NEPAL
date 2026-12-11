@@ -737,6 +737,23 @@ export const XenonAiView: React.FC<XenonAiViewProps> = ({
         </div>
       </div>
 
+      {/* Persistent Non-Diagnostic Clinical Guidance Banner (EN / NP) */}
+      <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-200 shadow-xs">
+        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <div className="space-y-0.5 leading-relaxed">
+          <p className="font-bold">
+            {language === 'np'
+              ? 'यो क्लिनिकल मार्गदर्शन मात्र हो — चिकित्सकीय निदान (Diagnosis) होइन।'
+              : 'Clinical guidance only — not a medical diagnosis.'}
+          </p>
+          <p className="text-[11px] opacity-90">
+            {language === 'np'
+              ? 'गम्भीर लक्षण वा आपतकालमा तुरुन्त १०२ वा +९७७-०१-४२४६९५० मा कल गर्नुहोस् र NMC प्रमाणित चिकित्सकसँग परामर्श लिनुहोस्।'
+              : 'Always confirm treatment decisions with an NMC-verified physician. For life-threatening emergencies, call 102 or +977-01-4246950 immediately.'}
+          </p>
+        </div>
+      </div>
+
       {/* Main Chat Box Container */}
       <div className="rounded-[22px] sm:rounded-[26px] bg-white dark:bg-[#0F172A] border-2 border-blue-600/20 dark:border-blue-500/30 shadow-xl overflow-hidden flex flex-col h-[550px] sm:h-[650px] transition-colors w-full min-w-0">
         {/* Messages Stage */}

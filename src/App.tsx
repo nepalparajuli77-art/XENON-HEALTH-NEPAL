@@ -24,7 +24,6 @@ import { IssueRxModal } from './components/IssueRxModal';
 import { VideoRoomModal } from './components/VideoRoomModal';
 import { AuthModal } from './components/AuthModal';
 import { WorkspaceIntegrationsModal } from './components/WorkspaceIntegrationsModal';
-import { SyncStatusBar } from './components/SyncStatusBar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { motion, AnimatePresence } from 'framer-motion';
 import { initBackgroundSync } from './services/syncService';
@@ -41,13 +40,9 @@ import {
 } from './data/mockData';
 import { Doctor, Hospital, Appointment, Prescription, Language, User, LabReport, CmsSiteContent } from './types';
 import { parseCurrentUrl, syncUrlWithState } from './utils/urlRouting';
+import { canPersistClientPhi, clearAllClientPhiStorage } from './utils/clientVaultCrypto';
 
-const DeveloperConsoleView = React.lazy(() =>
-  import('./components/DeveloperConsoleView').then((m) => ({ default: m.DeveloperConsoleView }))
-);
-const AdminPasswordGate = React.lazy(() =>
-  import('./components/AdminPasswordGate').then((m) => ({ default: m.AdminPasswordGate }))
-);
+const CmsAdminApp = React.lazy(() => import('./cms/CmsAdminApp'));
 
 // Auto-complete appointments whose date has passed
 function syncAppointmentStatuses(apts: Appointment[]): Appointment[] {
@@ -71,8 +66,8 @@ export default function App() {
   const initialUrl = useMemo(() => parseCurrentUrl(), []);
 
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    // Only restore cached profile if an active in-memory Bearer token exists
-    if (!api.getAuthToken()) {
+    // Only restore cached profile if an active in-memory Bearer token exists and shared-device mode is off
+    if (!api.getAuthToken() || !canPersistClientPhi()) {
       try {
         localStorage.removeItem('telemed_current_user');
         localStorage.removeItem('xenon_logged_doctor_id');
@@ -83,13 +78,6 @@ export default function App() {
       const saved = localStorage.getItem('telemed_current_user');
       if (saved) {
         const parsed = JSON.parse(saved) as User;
-        // Security invariant: never auto-restore administrator sessions from client cache
-        if (parsed?.role === 'developer') {
-          try {
-            localStorage.removeItem('telemed_current_user');
-          } catch {}
-          return null;
-        }
         return parsed;
       }
     } catch (e) {
@@ -97,9 +85,6 @@ export default function App() {
     }
     return null;
   });
-
-  // Strict per-entry administrator unlock state (memory-only, always resets to false on load/exit)
-  const [adminConsoleUnlocked, setAdminConsoleUnlocked] = useState<boolean>(false);
 
   const [currentTab, setCurrentTab] = useState<string>(() => {
     if (initialUrl.tab) {
@@ -111,7 +96,7 @@ export default function App() {
     return 'xenon';
   });
   const [language, setLanguage] = useState<Language>(() =>
-    initialUrl.tab === 'developer' ? 'en' : initialUrl.lang || 'en'
+    initialUrl.tab === 'cmsAdmin' || initialUrl.tab === 'notFound' ? 'en' : initialUrl.lang || 'en'
   );
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
@@ -121,7 +106,7 @@ export default function App() {
     return false; // Default to pristine light mode
   });
 
-  // Universal Auto-Backup Interceptor: Intercepts all database and telemetry saves
+  // Universal Auto-Backup Interceptor: Intercepts database and telemetry saves when offline PHI storage is enabled
   useEffect(() => {
     try {
       const originalSetItem = localStorage.setItem;
@@ -130,6 +115,10 @@ export default function App() {
       localStorage.setItem = function(key, value) {
         originalSetItem.apply(this, arguments as any);
 
+        if (!canPersistClientPhi()) {
+          return;
+        }
+
         if (
           key.startsWith('telemed_') ||
           key.startsWith('xenon_')
@@ -137,12 +126,14 @@ export default function App() {
           if (
             key !== 'xenon_auto_backups_history' &&
             key !== 'xenon_theme' &&
+            key !== 'xenon_shared_device' &&
             key !== 'telemed_current_user' &&
             key !== 'telemed_site_operated' &&
             key !== 'xenon_logged_doctor_id'
           ) {
             if (backupTimeout) clearTimeout(backupTimeout);
             backupTimeout = setTimeout(() => {
+              if (!canPersistClientPhi()) return;
               import('./services/backupService').then(({ captureBackupSnapshot }) => {
                 captureBackupSnapshot('Auto-Save', `System snapshot secured after saving "${key}"`);
               });
@@ -175,16 +166,19 @@ export default function App() {
     }
   }, [isDark]);
 
-  // Core Data Collections (Stateful with localStorage persistence)
+  // Core Data Collections (Stateful with localStorage persistence when shared-device mode is off)
   const [users, setUsers] = useState<User[]>(() => {
+    if (!canPersistClientPhi()) {
+      return INITIAL_USERS;
+    }
     try {
       const saved = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
       if (saved) {
         const parsed = JSON.parse(saved) as User[];
-        // Filter out legacy mock accounts and never cache admin/developer accounts locally
+        // Filter out legacy mock accounts and never cache admin accounts locally
         const cleaned = parsed.filter(
           (u) =>
-            u.role !== 'developer' &&
+            (u.role as string) !== 'developer' &&
             u.username !== 'developer' &&
             u.username !== 'patient_bina' &&
             u.full_name !== 'Bina Pokharel' &&
@@ -277,7 +271,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!api.getAuthToken() || currentUser?.role !== 'developer') {
+    if (!api.getAuthToken() || !currentUser) {
       return;
     }
     api.getUsers().then((dbUsers) => {
@@ -287,7 +281,7 @@ export default function App() {
     });
 
     const handleExternalUserUpdate = () => {
-      if (!api.getAuthToken() || currentUser?.role !== 'developer') return;
+      if (!api.getAuthToken() || !currentUser) return;
       api.getUsers().then((dbUsers) => {
         if (Array.isArray(dbUsers) && dbUsers.length > 0) {
           setUsers(dbUsers);
@@ -352,6 +346,9 @@ export default function App() {
   };
 
   const [appointments, setAppointments] = useState<Appointment[]>(() => {
+    if (!canPersistClientPhi()) {
+      return syncAppointmentStatuses(INITIAL_APPOINTMENTS);
+    }
     try {
       const saved = localStorage.getItem('telemed_appointments');
       if (saved) {
@@ -374,6 +371,9 @@ export default function App() {
   });
 
   const [prescriptions, setPrescriptions] = useState<Prescription[]>(() => {
+    if (!canPersistClientPhi()) {
+      return INITIAL_PRESCRIPTIONS;
+    }
     try {
       const saved = localStorage.getItem('telemed_prescriptions');
       if (saved) {
@@ -394,6 +394,9 @@ export default function App() {
   });
 
   const [labReports, setLabReports] = useState<LabReport[]>(() => {
+    if (!canPersistClientPhi()) {
+      return INITIAL_LAB_REPORTS;
+    }
     try {
       const saved = localStorage.getItem('xenon_custom_lab_reports');
       if (saved) {
@@ -408,29 +411,16 @@ export default function App() {
   const handleAddLabReport = (newReport: LabReport) => {
     setLabReports((prev) => {
       const updated = [newReport, ...prev];
-      try {
-        localStorage.setItem('xenon_custom_lab_reports', JSON.stringify(updated));
-      } catch (e) {
-        console.warn(e);
+      if (canPersistClientPhi()) {
+        try {
+          localStorage.setItem('xenon_custom_lab_reports', JSON.stringify(updated));
+        } catch (e) {
+          console.warn(e);
+        }
       }
       return updated;
     });
     showToast(`Analyzed and archived report for ${newReport.test_name}!`);
-  };
-
-  const handleAddDoctor = (newDoc: Doctor, initialPin?: string) => {
-    setDoctors((prev) => {
-      const updated = [newDoc, ...prev];
-      try {
-        localStorage.setItem('telemed_doctors', JSON.stringify(updated));
-      } catch (e) {
-        console.warn(e);
-      }
-      return updated;
-    });
-    if (api.getAuthToken()) {
-      api.saveDoctor(initialPin ? { ...newDoc, pin: initialPin } : newDoc).catch(() => {});
-    }
   };
 
   const handleUpdateDoctor = (updatedDoc: Doctor) => {
@@ -448,29 +438,16 @@ export default function App() {
     }
   };
 
-  const handleDeleteDoctor = (doctorId: string) => {
-    setDoctors((prev) => {
-      const updated = prev.filter((d) => d.id !== doctorId);
-      try {
-        localStorage.setItem('telemed_doctors', JSON.stringify(updated));
-      } catch (e) {
-        console.warn(e);
-      }
-      return updated;
-    });
-    if (api.getAuthToken()) {
-      api.deleteDoctor(doctorId).catch(() => {});
-    }
-  };
-
   // Keep appointment statuses synced on schedule / mount
   useEffect(() => {
     setAppointments((prev) => {
       const synced = syncAppointmentStatuses(prev);
-      try {
-        localStorage.setItem('telemed_appointments', JSON.stringify(synced));
-      } catch (e) {
-        console.warn(e);
+      if (canPersistClientPhi()) {
+        try {
+          localStorage.setItem('telemed_appointments', JSON.stringify(synced));
+        } catch (e) {
+          console.warn(e);
+        }
       }
       return synced;
     });
@@ -519,9 +496,11 @@ export default function App() {
             if (a.date !== b.date) return b.date.localeCompare(a.date);
             return b.time.localeCompare(a.time);
           });
-          try {
-            localStorage.setItem('telemed_appointments', JSON.stringify(sorted));
-          } catch {}
+          if (canPersistClientPhi()) {
+            try {
+              localStorage.setItem('telemed_appointments', JSON.stringify(sorted));
+            } catch {}
+          }
           return sorted;
         });
       }
@@ -579,7 +558,7 @@ export default function App() {
   // Active Doctor session resolution for strict clinical isolation
   const activeDoctor = useMemo(() => {
     if (currentUser?.role === 'doctor') {
-      const savedId = localStorage.getItem('xenon_logged_doctor_id');
+      const savedId = canPersistClientPhi() ? localStorage.getItem('xenon_logged_doctor_id') : null;
       return (
         doctors.find((d) => d.id === savedId) ||
         doctors.find((d) => d.name.toLowerCase().includes(currentUser.full_name.toLowerCase())) ||
@@ -589,21 +568,19 @@ export default function App() {
     return null;
   }, [currentUser, doctors]);
 
-  // Enforce role-based landing and keep unlocked admin strictly scoped to system console
+  // Enforce role-based landing for authenticated doctors (leaving cmsAdmin and notFound untouched)
   useEffect(() => {
-    if (currentUser?.role === 'developer' && adminConsoleUnlocked) {
-      if (currentTab !== 'developer') {
-        setCurrentTab('developer');
-        syncUrlWithState('developer', { lang: 'en' });
-      }
-    } else if (currentUser?.role === 'doctor') {
+    if (currentTab === 'cmsAdmin' || currentTab === 'notFound') {
+      return;
+    }
+    if (currentUser?.role === 'doctor') {
       const docAllowed = ['doctors', 'doctor-dashboard', 'doctor-settings', 'xenon', 'emergency'];
       if (!docAllowed.includes(currentTab)) {
         setCurrentTab('doctors');
         syncUrlWithState('doctors', { lang: language });
       }
     }
-  }, [currentUser, currentTab, language, adminConsoleUnlocked]);
+  }, [currentUser, currentTab, language]);
 
   // Dynamic URL: Deep link resolution on initial mount
   useEffect(() => {
@@ -639,27 +616,16 @@ export default function App() {
       const parsed = parseCurrentUrl();
       const nextTab = parsed.tab || 'xenon';
 
-      // Navigating away from or back into /developer always locks the admin gate
-      if (nextTab !== 'developer' || currentTab !== 'developer') {
-        setAdminConsoleUnlocked(false);
-        if (currentUser?.role === 'developer') {
-          setCurrentUser(null);
-          api.logout().catch(() => {});
-          try {
-            localStorage.removeItem('telemed_current_user');
-          } catch {}
-        }
-      }
-
       if (parsed.tab && parsed.tab !== currentTab) {
         setCurrentTab(parsed.tab);
       }
-      if (nextTab === 'developer') {
+      if (nextTab === 'cmsAdmin' || nextTab === 'notFound') {
         setLanguage('en');
+        setAuthModalOpen(false);
       } else if (parsed.lang && parsed.lang !== language) {
         setLanguage(parsed.lang);
       }
-      if (parsed.authMode && nextTab !== 'developer') {
+      if (parsed.authMode && nextTab !== 'cmsAdmin' && nextTab !== 'notFound') {
         setAuthModalMode(parsed.authMode);
         setAuthModalOpen(true);
       } else {
@@ -675,31 +641,16 @@ export default function App() {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [currentTab, language, doctors, currentUser]);
+  }, [currentTab, language, doctors]);
 
   // Protected Navigation Interceptor
   const handleSelectTab = (tab: string) => {
     setFocusedHospitalId(null);
 
-    // Entering /developer always routes to the dedicated password gate
-    if (tab === 'developer') {
+    if (tab === 'cmsAdmin' || tab === 'notFound') {
       setAuthModalOpen(false);
-      if (currentTab !== 'developer') {
-        setAdminConsoleUnlocked(false);
-        if (currentUser?.role === 'developer') {
-          setCurrentUser(null);
-          api.logout().catch(() => {});
-        }
-      }
-      setCurrentTab('developer');
-      syncUrlWithState('developer', { lang: 'en' });
-      return;
-    }
-
-    if (currentUser?.role === 'developer') {
-      showToast('System Administrator session is scoped to System Operations.');
-      setCurrentTab('developer');
-      syncUrlWithState('developer', { lang: 'en' });
+      setCurrentTab(tab);
+      syncUrlWithState(tab, { lang: 'en' });
       return;
     }
 
@@ -765,21 +716,22 @@ export default function App() {
   };
 
   const handleLoginSuccess = (user: User) => {
-    if (user.role === 'developer') {
-      showToast('Administrator access requires dedicated System Operations verification.');
+    if ((user.role as string) === 'developer' || (user.role as string) === 'admin') {
+      showToast('Public sign-in is restricted to patient and doctor accounts.');
       return;
     }
     markSiteOperated();
     setCurrentUser(user);
     setAuthModalOpen(false);
-    setAdminConsoleUnlocked(false);
     const targetTab = user.role === 'doctor' ? 'doctors' : 'dashboard';
     setCurrentTab(targetTab);
     syncUrlWithState(targetTab, { lang: language });
-    try {
-      localStorage.setItem('telemed_current_user', JSON.stringify(user));
-    } catch (e) {
-      console.warn(e);
+    if (canPersistClientPhi()) {
+      try {
+        localStorage.setItem('telemed_current_user', JSON.stringify(user));
+      } catch (e) {
+        console.warn(e);
+      }
     }
     showToast(`Welcome, ${user.full_name}! Logged in as ${user.role}.`);
   };
@@ -787,11 +739,13 @@ export default function App() {
   const handleDoctorLogin = (doc: Doctor, docUser: User) => {
     markSiteOperated();
     setCurrentUser(docUser);
-    try {
-      localStorage.setItem('telemed_current_user', JSON.stringify(docUser));
-      localStorage.setItem('xenon_logged_doctor_id', doc.id);
-    } catch (e) {
-      console.warn(e);
+    if (canPersistClientPhi()) {
+      try {
+        localStorage.setItem('telemed_current_user', JSON.stringify(docUser));
+        localStorage.setItem('xenon_logged_doctor_id', doc.id);
+      } catch (e) {
+        console.warn(e);
+      }
     }
     setAuthModalOpen(false);
     setCurrentTab('doctors');
@@ -800,6 +754,7 @@ export default function App() {
   };
 
   const saveUsersList = (updatedUsers: User[]) => {
+    if (!canPersistClientPhi()) return;
     try {
       localStorage.setItem('xenon_users', JSON.stringify(updatedUsers));
       localStorage.setItem('telemed_users', JSON.stringify(updatedUsers));
@@ -833,10 +788,12 @@ export default function App() {
     setAuthModalOpen(false);
     setCurrentTab('doctors');
     syncUrlWithState('doctors', { lang: language });
-    try {
-      localStorage.setItem('telemed_current_user', JSON.stringify(newUser));
-    } catch (e) {
-      console.warn(e);
+    if (canPersistClientPhi()) {
+      try {
+        localStorage.setItem('telemed_current_user', JSON.stringify(newUser));
+      } catch (e) {
+        console.warn(e);
+      }
     }
 
     // Persist to server database
@@ -859,10 +816,12 @@ export default function App() {
     setAuthModalOpen(false);
     setCurrentTab('dashboard');
     syncUrlWithState('dashboard', { lang: language });
-    try {
-      localStorage.setItem('telemed_current_user', JSON.stringify(newPatient));
-    } catch (e) {
-      console.warn(e);
+    if (canPersistClientPhi()) {
+      try {
+        localStorage.setItem('telemed_current_user', JSON.stringify(newPatient));
+      } catch (e) {
+        console.warn(e);
+      }
     }
 
     showToast(`Patient registered! Welcome, ${newPatient.full_name} (PID: ${newPatient.id}).`);
@@ -873,12 +832,12 @@ export default function App() {
       !currentUser || currentUser.id === updatedUser.id || currentUser.username === updatedUser.username;
     if (isCurrent) {
       setCurrentUser(updatedUser);
-      try {
-        if (updatedUser.role !== 'developer') {
+      if (canPersistClientPhi()) {
+        try {
           localStorage.setItem('telemed_current_user', JSON.stringify(updatedUser));
+        } catch (e) {
+          console.warn(e);
         }
-      } catch (e) {
-        console.warn(e);
       }
     }
 
@@ -907,47 +866,62 @@ export default function App() {
     }
   };
 
-  const handleLockAdminConsole = () => {
-    setAdminConsoleUnlocked(false);
-    if (currentUser?.role === 'developer') {
-      setCurrentUser(null);
-      api.logout().catch(() => {});
-      try {
-        localStorage.removeItem('telemed_current_user');
-      } catch {}
-    }
-    showToast('System console locked. Password required on re-entry.');
-  };
-
-  const handleExitAdminToPublic = () => {
-    setAdminConsoleUnlocked(false);
-    if (currentUser?.role === 'developer') {
-      setCurrentUser(null);
-      api.logout().catch(() => {});
-      try {
-        localStorage.removeItem('telemed_current_user');
-      } catch {}
-    }
-    setCurrentTab('xenon');
-    syncUrlWithState('xenon', { lang: language });
-  };
-
-  const handleLogout = () => {
-    setAdminConsoleUnlocked(false);
+  const handleLogout = (reasonToast?: string) => {
+    clearAllClientPhiStorage();
     setCurrentUser(null);
-    try {
-      localStorage.removeItem('telemed_current_user');
-      localStorage.removeItem('xenon_logged_doctor_id');
-    } catch (e) {
-      console.warn(e);
-    }
+    setUsers(INITIAL_USERS);
+    setAppointments(syncAppointmentStatuses(INITIAL_APPOINTMENTS));
+    setPrescriptions(INITIAL_PRESCRIPTIONS);
+    setLabReports(INITIAL_LAB_REPORTS);
     api.logout().catch(() => {});
     firebaseLogout().catch(() => {});
-    setCurrentTab('xenon');
+    if (currentTab !== 'cmsAdmin' && currentTab !== 'notFound') {
+      setCurrentTab('xenon');
+      syncUrlWithState('xenon', { lang: language });
+    }
     setAuthModalOpen(false);
-    syncUrlWithState('xenon', { lang: language });
-    showToast('Signed out successfully.');
+    showToast(reasonToast || 'Signed out and cleared local health storage.');
   };
+
+  // Clear local PHI state when shared-device mode is toggled on
+  useEffect(() => {
+    const handleSharedDeviceChanged = (evt: Event) => {
+      const enabled = (evt as CustomEvent<{ enabled?: boolean }>)?.detail?.enabled;
+      if (enabled) {
+        clearAllClientPhiStorage();
+        setAppointments(syncAppointmentStatuses(INITIAL_APPOINTMENTS));
+        setPrescriptions(INITIAL_PRESCRIPTIONS);
+        setLabReports(INITIAL_LAB_REPORTS);
+        setUsers(INITIAL_USERS);
+        showToast('Shared-device mode active: offline PHI storage disabled and cleared.');
+      }
+    };
+    window.addEventListener('xenon-shared-device-changed', handleSharedDeviceChanged);
+    return () => window.removeEventListener('xenon-shared-device-changed', handleSharedDeviceChanged);
+  }, []);
+
+  // Inactivity timeout: 15 minutes for doctors, 30 minutes for patients
+  useEffect(() => {
+    if (!currentUser) return;
+    const timeoutMs = currentUser.role === 'doctor' ? 15 * 60 * 1000 : 30 * 60 * 1000;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const resetTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        handleLogout('Session locked due to inactivity. Local health data cleared.');
+      }, timeoutMs);
+    };
+
+    resetTimer();
+    const events: Array<keyof WindowEventMap> = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [currentUser?.id, currentUser?.role]);
 
   // Handlers
   const handleOpenBookModal = (doc?: Doctor) => {
@@ -972,10 +946,12 @@ export default function App() {
   const handleConfirmBooking = (newApt: Appointment) => {
     setAppointments((prev) => {
       const updated = [newApt, ...prev];
-      try {
-        localStorage.setItem('telemed_appointments', JSON.stringify(updated));
-      } catch (e) {
-        console.warn(e);
+      if (canPersistClientPhi()) {
+        try {
+          localStorage.setItem('telemed_appointments', JSON.stringify(updated));
+        } catch (e) {
+          console.warn(e);
+        }
       }
       return updated;
     });
@@ -996,10 +972,12 @@ export default function App() {
         }
         return apt;
       });
-      try {
-        localStorage.setItem('telemed_appointments', JSON.stringify(updated));
-      } catch (e) {
-        console.warn(e);
+      if (canPersistClientPhi()) {
+        try {
+          localStorage.setItem('telemed_appointments', JSON.stringify(updated));
+        } catch (e) {
+          console.warn(e);
+        }
       }
       return updated;
     });
@@ -1019,10 +997,12 @@ export default function App() {
   const handleSavePrescription = (newRx: Prescription) => {
     setPrescriptions((prev) => {
       const updated = [newRx, ...prev];
-      try {
-        localStorage.setItem('telemed_prescriptions', JSON.stringify(updated));
-      } catch (e) {
-        console.warn(e);
+      if (canPersistClientPhi()) {
+        try {
+          localStorage.setItem('telemed_prescriptions', JSON.stringify(updated));
+        } catch (e) {
+          console.warn(e);
+        }
       }
       return updated;
     });
@@ -1057,93 +1037,51 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', handleQuota);
   }, []);
 
-  // Standalone full-English System Operations shell for /developer (completely separate from patient UI)
-  if (currentTab === 'developer') {
+  // Dedicated CMS / Admin console route (/cms/admin) isolated from patient UI
+  if (currentTab === 'cmsAdmin') {
     return (
       <div className={isDark ? 'dark' : ''}>
         <Suspense
           fallback={
             <div className="min-h-screen w-full flex items-center justify-center bg-slate-50 dark:bg-[#070B12] text-slate-600 dark:text-slate-300 text-xs font-mono">
-              Loading System Console...
+              Loading Admin Console...
             </div>
           }
         >
-          {adminConsoleUnlocked && currentUser?.role === 'developer' ? (
-            <DeveloperConsoleView
-              doctors={doctors}
-              hospitals={hospitals}
-              users={users}
-              appointments={appointments}
-              prescriptions={prescriptions}
-              isDark={isDark}
-              onToggleTheme={() => setIsDark((prev) => !prev)}
-              onAddDoctor={handleAddDoctor}
-              onUpdateDoctor={handleUpdateDoctor}
-              onDeleteDoctor={handleDeleteDoctor}
-              onUpdatePatient={handleUpdateUser}
-              onCmsUpdated={(updatedCms) => {
-                setCmsContent(updatedCms);
-                setBannerDismissed(false);
-              }}
-              onHospitalsChanged={() => {
-                api.getHospitals().then((dbHospitals) => {
-                  if (Array.isArray(dbHospitals) && dbHospitals.length > 0) {
-                    setHospitals(dbHospitals);
-                  }
-                });
-              }}
-              onUpdateAppointment={(updatedApt) => {
-                setAppointments((prev) => {
-                  const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
-                  try {
-                    localStorage.setItem('telemed_appointments', JSON.stringify(updated));
-                  } catch (e) {
-                    console.warn(e);
-                  }
-                  return updated;
-                });
-
-                if (api.getAuthToken()) {
-                  api.createAppointment(updatedApt).catch((err) => {
-                    console.warn('Failed to sync updated appointment with backend:', err);
-                  });
-                }
-
-                showToast(`Appointment #${updatedApt.id.toUpperCase()} updated successfully!`);
-              }}
-              onLockConsole={handleLockAdminConsole}
-              onLogout={handleLogout}
-            />
-          ) : (
-            <AdminPasswordGate
-              isDark={isDark}
-              onToggleTheme={() => setIsDark((prev) => !prev)}
-              onUnlocked={(adminUser) => {
-                markSiteOperated();
-                setCurrentUser(adminUser);
-                setAdminConsoleUnlocked(true);
-                syncUrlWithState('developer', { replace: true, lang: 'en' });
-                showToast('Administrator system console unlocked.');
-              }}
-              onExitToPublic={handleExitAdminToPublic}
-            />
-          )}
+          <CmsAdminApp
+            darkMode={isDark}
+            onToggleDarkMode={() => setIsDark((prev) => !prev)}
+            onExitToPublic={() => {
+              setCurrentTab('xenon');
+              syncUrlWithState('xenon', { lang: language });
+            }}
+          />
         </Suspense>
+      </div>
+    );
+  }
 
-        <AnimatePresence>
-          {toastMessage && (
-            <motion.div
-              initial={{ opacity: 0, y: 40, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 20, scale: 0.95 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-              className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold shadow-2xl border border-slate-700 dark:border-slate-200 flex items-center gap-2.5"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
-              <span>{toastMessage}</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
+  // Retired routes (/developer) and unknown endpoints return a clean 404 screen
+  if (currentTab === 'notFound') {
+    return (
+      <div className={`min-h-screen w-full flex items-center justify-center p-6 ${isDark ? 'dark bg-[#070A12] text-white' : 'bg-[#F8FAFC] text-slate-900'}`}>
+        <div className="max-w-md w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-8 text-center shadow-lg space-y-4">
+          <div className="text-4xl font-black tracking-tight text-slate-900 dark:text-white">404</div>
+          <h1 className="text-lg font-bold text-slate-900 dark:text-white">Page not found</h1>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            The requested address does not exist or is no longer available on XENON HEALTH.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setCurrentTab('xenon');
+              syncUrlWithState('xenon', { lang: language });
+            }}
+            className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer transition-colors"
+          >
+            Return to XENON HEALTH
+          </button>
+        </div>
       </div>
     );
   }
@@ -1207,11 +1145,6 @@ export default function App() {
           }}
         />
 
-        {/* Offline-to-Online Background Sync Status Bar: STRICTLY ADMIN DEVELOPER ONLY */}
-        {currentUser?.role === 'developer' && (
-          <SyncStatusBar onNotifyToast={showToast} />
-        )}
-
         {/* Live CMS Site Announcement Banner */}
         {cmsContent?.banner?.enabled && !bannerDismissed && (
           <div
@@ -1273,10 +1206,12 @@ export default function App() {
               onUpdateAppointment={(updatedApt) => {
                 setAppointments((prev) => {
                   const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
-                  try {
-                    localStorage.setItem('telemed_appointments', JSON.stringify(updated));
-                  } catch (e) {
-                    console.warn(e);
+                  if (canPersistClientPhi()) {
+                    try {
+                      localStorage.setItem('telemed_appointments', JSON.stringify(updated));
+                    } catch (e) {
+                      console.warn(e);
+                    }
                   }
                   return updated;
                 });
@@ -1341,7 +1276,7 @@ export default function App() {
               onNavigateToMap={handleNavigateToMap}
               initialHospitalId={focusedHospitalId}
               initialSearchQuery={initialUrl.searchQuery}
-              isAdmin={currentUser?.role === 'developer'}
+              isAdmin={false}
               onHospitalAdded={(newHospital) => {
                 setHospitals((prev) => [newHospital, ...prev.filter((h) => h.id !== newHospital.id)]);
                 showToast(
@@ -1379,10 +1314,12 @@ export default function App() {
               onUpdateAppointment={(updatedApt) => {
                 setAppointments((prev) => {
                   const updated = prev.map((a) => (a.id === updatedApt.id ? updatedApt : a));
-                  try {
-                    localStorage.setItem('telemed_appointments', JSON.stringify(updated));
-                  } catch (e) {
-                    console.warn(e);
+                  if (canPersistClientPhi()) {
+                    try {
+                      localStorage.setItem('telemed_appointments', JSON.stringify(updated));
+                    } catch (e) {
+                      console.warn(e);
+                    }
                   }
                   return updated;
                 });

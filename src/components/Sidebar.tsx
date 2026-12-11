@@ -6,7 +6,6 @@ import {
   PhoneCall,
   Sparkles,
   Mountain,
-  Code,
   ChevronLeft,
   ChevronRight,
   LogOut,
@@ -111,7 +110,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogout
 }) => {
   const isDoctor = currentUser?.role === 'doctor';
-  const isDeveloper = currentUser?.role === 'developer';
   const isPatient = currentUser?.role === 'patient';
   const isGuest = !currentUser;
 
@@ -136,38 +134,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'emergency',
           label: language === 'np' ? 'आपतकालीन १०२ उद्धार' : 'Emergency SOS (102)',
           shortLabel: 'SOS 102',
-          icon: PhoneCall,
-          alert: true
-        },
-        {
-          id: 'locationMedevac',
-          label: language === 'np' ? 'जीपीएस र गुगल म्याप्स' : 'GPS & Maps (Medevac Radar)',
-          shortLabel: 'GPS & Maps',
-          icon: Navigation,
-          badge: 'GPS'
-        }
-      ];
-    }
-
-    if (isDeveloper) {
-      return [
-        {
-          id: 'developer',
-          label: language === 'np' ? 'विकासकर्ता तथा एडमिन कन्सोल' : 'Dev Console & Admin Ops',
-          shortLabel: 'Dev Console',
-          icon: Code,
-          badge: 'Root'
-        },
-        {
-          id: 'xenon',
-          label: language === 'np' ? 'जेमिनी AI स्यान्डबक्स' : 'Xenon AI Test Sandbox',
-          shortLabel: 'AI Sandbox',
-          icon: Sparkles
-        },
-        {
-          id: 'emergency',
-          label: language === 'np' ? 'आपतकालीन उद्धार मनिटर' : 'Emergency SOS Monitor',
-          shortLabel: 'SOS Monitor',
           icon: PhoneCall,
           alert: true
         },
@@ -286,7 +252,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         icon: Mountain
       }
     ];
-  }, [isDoctor, isDeveloper, isPatient, isGuest, language]);
+  }, [isDoctor, isPatient, isGuest, language]);
 
   const handleTabClick = (tabId: string, isAlert?: boolean) => {
     if (isAlert) {
@@ -304,7 +270,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const handleLogoClick = () => {
     handleTabClick(
-      isDoctor ? 'doctors' : isDeveloper ? 'developer' : isPatient ? 'dashboard' : 'xenon'
+      isDoctor ? 'doctors' : isPatient ? 'dashboard' : 'xenon'
     );
   };
 
@@ -339,8 +305,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="truncate font-semibold">
               {isDoctor
                 ? 'NMC Verified Doctor'
-                : isDeveloper
-                ? 'System Administrator'
                 : isPatient
                 ? 'Verified Patient'
                 : 'Public Access'}
@@ -353,7 +317,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <nav className="flex-1 px-2.5 py-3 space-y-1.5 overflow-y-auto sidebar-scroll scroll-touch-y">
         {!collapsed && (
           <div className="px-2.5 pt-1 pb-1 text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-400">
-            {isDoctor ? 'Clinical Workspace' : isDeveloper ? 'Admin Console' : 'Navigation'}
+            {isDoctor ? 'Clinical Workspace' : 'Navigation'}
           </div>
         )}
 

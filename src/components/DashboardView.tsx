@@ -24,7 +24,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Phone,
-  Code,
   Droplets,
   Shield,
   Activity,
@@ -189,7 +188,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Patient-specific Appointments Filtering
   const userAppointments = React.useMemo(() => {
-    if (!currentUser || currentUser.role === 'developer' || currentUser.role === 'doctor') {
+    if (!currentUser || currentUser.role === 'doctor') {
       return appointments;
     }
     return appointments.filter(
@@ -361,14 +360,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-start gap-3 sm:gap-4">
               <div
                 className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-lg sm:text-xl font-black text-white shadow-lg shrink-0 ${
-                  activeUser.role === 'developer'
-                    ? 'bg-gradient-to-br from-slate-900 via-slate-800 to-teal-800 ring-2 ring-teal-500/50 text-teal-300'
-                    : activeUser.role === 'doctor'
+                  activeUser.role === 'doctor'
                     ? 'bg-gradient-to-br from-blue-700 to-teal-800 ring-2 ring-blue-400/40'
                     : 'bg-gradient-to-br from-slate-800 to-teal-900 ring-2 ring-teal-600/30'
                 }`}
               >
-                {activeUser.role === 'developer' ? <Code className="w-6 h-6 text-teal-300" /> : activeUser.full_name.charAt(0)}
+                {activeUser.full_name.charAt(0)}
               </div>
 
               <div className="min-w-0 flex-1">
@@ -382,14 +379,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                      activeUser.role === 'developer'
-                        ? 'bg-teal-700 text-teal-100 border border-teal-500/40 shadow-xs'
-                        : activeUser.role === 'doctor'
+                      activeUser.role === 'doctor'
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'bg-emerald-600 text-white shadow-xs'
                     }`}
                   >
-                    {activeUser.role === 'developer' ? 'Developer Access' : activeUser.role === 'doctor' ? 'NMC Doctor' : 'Patient'}
+                    {activeUser.role === 'doctor' ? 'NMC Doctor' : 'Patient'}
                   </span>
                 </div>
 

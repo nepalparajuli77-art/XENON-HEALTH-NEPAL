@@ -1,14 +1,11 @@
 import React from 'react';
-import { TabType, Language, User } from '../types';
+import { Language, User } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import {
   LayoutDashboard,
   Stethoscope,
   Sparkles,
   PhoneCall,
-  Activity,
-  Code,
-  KeyRound,
   Building2,
   Navigation,
   ShieldCheck
@@ -28,7 +25,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   currentUser
 }) => {
   const isDoctor = currentUser?.role === 'doctor';
-  const isDeveloper = currentUser?.role === 'developer';
   const isPatient = currentUser?.role === 'patient';
 
   const tabs = React.useMemo(() => {
@@ -48,28 +44,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         {
           id: 'emergency',
           label: 'SOS 102',
-          icon: PhoneCall,
-          isEmergency: true
-        }
-      ];
-    }
-
-    if (isDeveloper) {
-      return [
-        {
-          id: 'developer',
-          label: 'Console',
-          icon: Code
-        },
-        {
-          id: 'xenon',
-          label: 'AI Sandbox',
-          icon: Sparkles,
-          isSpecial: true
-        },
-        {
-          id: 'emergency',
-          label: 'SOS Monitor',
           icon: PhoneCall,
           isEmergency: true
         }
@@ -133,7 +107,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         icon: Building2
       }
     ];
-  }, [isDoctor, isDeveloper, isPatient, language]);
+  }, [isDoctor, isPatient, language]);
 
   return (
     <nav

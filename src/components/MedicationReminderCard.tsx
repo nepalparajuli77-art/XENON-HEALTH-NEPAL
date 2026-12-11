@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Prescription, Language } from '../types';
 import { t } from '../data/mockData';
+import { canPersistClientPhi } from '../utils/clientVaultCrypto';
 
 interface MedicationReminderCardProps {
   prescriptions: Prescription[];
@@ -54,12 +55,14 @@ export const MedicationReminderCard: React.FC<MedicationReminderCardProps> = ({
 
   // Track taken status by dose id: { [doseId]: boolean }
   const [takenStatus, setTakenStatus] = useState<Record<string, boolean>>(() => {
-    try {
-      const today = new Date().toISOString().slice(0, 10);
-      const saved = localStorage.getItem(`telemed_doses_${today}`);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.warn(e);
+    if (canPersistClientPhi()) {
+      try {
+        const today = new Date().toISOString().slice(0, 10);
+        const saved = localStorage.getItem(`telemed_doses_${today}`);
+        if (saved) return JSON.parse(saved);
+      } catch (e) {
+        console.warn(e);
+      }
     }
     return {};
   });
@@ -192,11 +195,13 @@ export const MedicationReminderCard: React.FC<MedicationReminderCardProps> = ({
   const handleToggleTaken = (id: string) => {
     setTakenStatus((prev) => {
       const updated = { ...prev, [id]: !prev[id] };
-      try {
-        const today = new Date().toISOString().slice(0, 10);
-        localStorage.setItem(`telemed_doses_${today}`, JSON.stringify(updated));
-      } catch (e) {
-        console.warn(e);
+      if (canPersistClientPhi()) {
+        try {
+          const today = new Date().toISOString().slice(0, 10);
+          localStorage.setItem(`telemed_doses_${today}`, JSON.stringify(updated));
+        } catch (e) {
+          console.warn(e);
+        }
       }
       return updated;
     });

@@ -22,6 +22,29 @@
     --ios-card-secondary-dark: #1E293B;
     --safe-area-top: env(safe-area-inset-top, 0px);
     --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+    --cms-ink: #0F172A;
+    --cms-ink-muted: #475569;
+    --cms-canvas: #F8FAFC;
+    --cms-surface: #FFFFFF;
+    --cms-raised: #F1F5F9;
+    --cms-line: rgba(15, 23, 42, 0.10);
+    --cms-primary: #2563EB;
+    --cms-danger: #DC2626;
+    --cms-verified: #047857;
+    --cms-warn: #B45309;
+  }
+
+  .dark {
+    --cms-ink: #F1F5F9;
+    --cms-ink-muted: #94A3B8;
+    --cms-canvas: #070A12;
+    --cms-surface: #0F172A;
+    --cms-raised: #1E293B;
+    --cms-line: rgba(255, 255, 255, 0.10);
+    --cms-primary: #60A5FA;
+    --cms-danger: #F87171;
+    --cms-verified: #34D399;
+    --cms-warn: #FBBF24;
   }
 
   *, *::before, *::after {

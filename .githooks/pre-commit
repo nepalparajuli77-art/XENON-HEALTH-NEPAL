@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+blocked_files_regex='^(\.env($|\..+)|firebase-applet-config\.json|data/(?!hospitals-seed\.json).*|.*\.(jks|keystore|pem|key|p12|pfx)|serviceAccount.*\.json|.*-adminsdk-.*\.json)$'
+
+while IFS= read -r file; do
+  if [[ "$file" == ".env.example" || "$file" == "firebase-applet-config.json.example" || "$file" == "data/hospitals-seed.json" ]]; then
+    continue
+  fi
+  if echo "$file" | grep -qE "$blocked_files_regex"; then
+    echo "Blocked commit of sensitive or runtime file: $file" >&2
+    exit 1
+  fi
+done < <(git diff --cached --name-only)
+
+if git diff --cached -U0 | grep -qE 'AIza[0-9A-Za-z_-]{35}|sk-[0-9A-Za-z]{20,}|ghp_[0-9A-Za-z]{20,}|BEGIN (RSA |EC )?PRIVATE KEY'; then
+  echo "Blocked commit containing an API key or private key pattern." >&2
+  exit 1
+fi

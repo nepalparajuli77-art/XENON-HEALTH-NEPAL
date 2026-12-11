@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { evaluateHeartRate, evaluateSpO2, VitalsEvaluation } from '../utils/vitalsEvaluator';
 import { api } from './api';
+import { canPersistClientPhi } from '../utils/clientVaultCrypto';
 
 export interface BaselineVitalsContext {
   systolicBP: number;
@@ -600,13 +601,15 @@ export async function commitSyncedVitals(params: {
   const { userId, currentUser, ecosystem, checkpoints, deviceModel, syncMethod, onUpdateUserVitals } = params;
 
   let existingLogs: VitalLogPoint[] = [];
-  try {
-    const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) existingLogs = parsed;
-    }
-  } catch {}
+  if (canPersistClientPhi()) {
+    try {
+      const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) existingLogs = parsed;
+      }
+    } catch {}
+  }
 
   const map = new Map<string, VitalLogPoint>();
   for (const l of existingLogs) {
@@ -620,9 +623,11 @@ export async function commitSyncedVitals(params: {
     (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
   );
 
-  try {
-    localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(mergedLogs));
-  } catch {}
+  if (canPersistClientPhi()) {
+    try {
+      localStorage.setItem(`telemed_vitals_logs_${userId}`, JSON.stringify(mergedLogs));
+    } catch {}
+  }
 
   const latestLog = mergedLogs[mergedLogs.length - 1];
   const prevConns = getHealthConnections(userId);
@@ -643,9 +648,11 @@ export async function commitSyncedVitals(params: {
     ...prevConns,
     [ecosystem]: updatedConnection,
   };
-  try {
-    localStorage.setItem(`xenon_health_connections_${userId}`, JSON.stringify(nextConns));
-  } catch {}
+  if (canPersistClientPhi()) {
+    try {
+      localStorage.setItem(`xenon_health_connections_${userId}`, JSON.stringify(nextConns));
+    } catch {}
+  }
 
   const updatedVitals: UserVitals = {
     ...(currentUser?.vitals || {}),
@@ -666,7 +673,7 @@ export async function commitSyncedVitals(params: {
     onUpdateUserVitals(updatedVitals);
   }
 
-  if (currentUser) {
+  if (currentUser && canPersistClientPhi()) {
     try {
       const safeUser: Record<string, any> = { ...currentUser, vitals: updatedVitals };
       delete safeUser.password;
@@ -731,10 +738,12 @@ export async function fetchPendingMobileSync(params: {
   }
 
   let existingLogs: VitalLogPoint[] = [];
-  try {
-    const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-    if (saved) existingLogs = JSON.parse(saved);
-  } catch {}
+  if (canPersistClientPhi()) {
+    try {
+      const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+      if (saved) existingLogs = JSON.parse(saved);
+    } catch {}
+  }
 
   const existingIds = new Set(existingLogs.map((l) => l.id));
   const brandNew = readings.filter((r) => !existingIds.has(r.id));

@@ -8,7 +8,7 @@
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Unique user or auth UID identifier" },
         "name": { "type": "string", "maxLength": 120, "description": "Full name of the user or practitioner" },
         "email": { "type": "string", "format": "email", "maxLength": 200, "description": "Verified email address" },
-        "role": { "type": "string", "enum": ["patient", "doctor", "developer", "paramedic"], "description": "Access control role" },
+        "role": { "type": "string", "enum": ["patient", "doctor", "paramedic"], "description": "Access control role" },
         "phone": { "type": "string", "maxLength": 40, "description": "Contact telephone number" },
         "avatar": { "type": "string", "maxLength": 500, "description": "Profile picture URL" },
         "district": { "type": "string", "maxLength": 100, "description": "Residential district in Nepal" },

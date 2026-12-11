@@ -37,6 +37,7 @@ import {
 } from '../services/healthAppSyncService';
 import { triggerHaptic } from '../utils/haptics';
 import { api } from '../services/api';
+import { canPersistClientPhi } from '../utils/clientVaultCrypto';
 
 interface HealthAppSyncHubProps {
   currentUser: User | null;
@@ -94,13 +95,15 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
   const userId = currentUser?.id || 'usr_nepal';
 
   const [logs, setLogs] = useState<VitalLogPoint[]>(() => {
-    try {
-      const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
+    if (canPersistClientPhi()) {
+      try {
+        const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {}
+    }
     return [];
   });
 
@@ -132,13 +135,15 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
   const samsungFileInputRef = useRef<HTMLInputElement>(null);
 
   const reloadLocalState = () => {
-    try {
-      const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setLogs(parsed);
-      }
-    } catch {}
+    if (canPersistClientPhi()) {
+      try {
+        const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) setLogs(parsed);
+        }
+      } catch {}
+    }
     setConnections(getHealthConnections(userId));
   };
 
@@ -162,9 +167,11 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
         .then((res) => {
           if (!cancelled && res.newCount > 0) {
             reloadLocalState();
-            const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
-            if (saved && onVitalsSynced) {
-              onVitalsSynced(JSON.parse(saved));
+            if (canPersistClientPhi()) {
+              const saved = localStorage.getItem(`telemed_vitals_logs_${userId}`);
+              if (saved && onVitalsSynced) {
+                onVitalsSynced(JSON.parse(saved));
+              }
             }
             setFeedback({
               type: 'success',
@@ -183,10 +190,17 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
     const handleExternalUpdate = () => {
       reloadLocalState();
     };
+    const handleSharedChange = () => {
+      if (!canPersistClientPhi()) {
+        setLogs([]);
+      }
+    };
     window.addEventListener('xenon-vitals-updated', handleExternalUpdate);
+    window.addEventListener('xenon-shared-device-changed', handleSharedChange);
     return () => {
       cancelled = true;
       window.removeEventListener('xenon-vitals-updated', handleExternalUpdate);
+      window.removeEventListener('xenon-shared-device-changed', handleSharedChange);
     };
   }, [userId, currentUser?.id]);
 

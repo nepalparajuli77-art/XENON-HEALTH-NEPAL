@@ -55,6 +55,9 @@ export const INITIAL_ACTIVITY_LOGS: ActivityLog[] = [
 
 export const getActivityLogs = (): ActivityLog[] => {
   try {
+    if (typeof window !== 'undefined' && window.localStorage?.getItem('xenon_shared_device') === 'true') {
+      return INITIAL_ACTIVITY_LOGS;
+    }
     const saved = localStorage.getItem('xenon_dynamic_activity_logs');
     if (saved) {
       return JSON.parse(saved);
@@ -67,6 +70,9 @@ export const getActivityLogs = (): ActivityLog[] => {
 
 export const saveActivityLogs = (logs: ActivityLog[]): void => {
   try {
+    if (typeof window !== 'undefined' && window.localStorage?.getItem('xenon_shared_device') === 'true') {
+      return;
+    }
     localStorage.setItem('xenon_dynamic_activity_logs', JSON.stringify(logs));
   } catch (e) {
     console.warn(e);

@@ -277,7 +277,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
 
 
-  // Handle Standard Login (Patient or Developer Admin with Server Database Authentication)
+  // Handle Standard Patient Login with Server Database Authentication
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -314,11 +314,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await api.login(iden, pwd);
       if (res.success && res.user) {
-        if (res.user.role === 'developer') {
-          setLoading(false);
-          setError('Administrator access is not permitted from the public sign-in portal.');
-          return;
-        }
         setFailedAttempts(0);
         setLockoutExpiry(null);
         setLoading(false);
