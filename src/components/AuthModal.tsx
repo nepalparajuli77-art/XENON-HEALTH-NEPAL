@@ -29,7 +29,11 @@ import { validateDoctorNmcRealTime } from '../services/nmcLiveVerificationServic
 import { triggerHaptic } from '../utils/haptics';
 import { api } from '../services/api';
 import { workspaceService } from '../services/workspace';
-import { googleBasicSignIn, getCachedAccessToken } from '../lib/firebase';
+import {
+  googleBasicSignIn,
+  getCachedAccessToken,
+  syncGooglePatientProfileToFirestore
+} from '../lib/firebase';
 import { NEPAL_77_DISTRICTS, NEPAL_PROVINCES, getDistrictHospitalByDistrictName } from '../data/nepal77Hospitals';
 
 interface AuthModalProps {
@@ -74,13 +78,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
       setLoginIdentifier('');
       setLoginPassword('');
+      setFailedAttempts(0);
       setRecoveryTarget('');
       setRecoveryEnteredOtp('');
+      setRecoveryOtpSent(false);
       setRecoveryErrorMsg('');
       setRecoverySuccessMsg('');
       setShowRecoveryFlow(false);
       setError('');
       setSuccessMsg('');
+      api.getAuthCapabilities().then((caps) => {
+        setEmailRecoveryEnabled(Boolean(caps.emailRecoveryEnabled));
+      });
     }
   }, [isOpen, initialMode]);
 
@@ -139,6 +148,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   // Google Workspace Account Recovery State (Server-verified Gmail OTP)
   const [showRecoveryFlow, setShowRecoveryFlow] = useState(false);
+  const [emailRecoveryEnabled, setEmailRecoveryEnabled] = useState(false);
   const [recoveryTarget, setRecoveryTarget] = useState('');
   const [recoveryEnteredOtp, setRecoveryEnteredOtp] = useState('');
   const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
@@ -149,6 +159,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [recoveryOtpSent, setRecoveryOtpSent] = useState(false);
   const [recoverySuccessMsg, setRecoverySuccessMsg] = useState('');
   const [recoveryErrorMsg, setRecoveryErrorMsg] = useState('');
+
+  const switchToRegisterWithPrefill = (candidateEmail?: string) => {
+    const raw = (candidateEmail ?? recoveryTarget ?? loginIdentifier).trim();
+    if (raw.includes('@')) {
+      setPatEmail(raw);
+    }
+    setActiveTab('register-patient');
+    setShowRecoveryFlow(false);
+    setRecoveryErrorMsg('');
+    setRecoverySuccessMsg('');
+    setError('');
+    setSuccessMsg('');
+  };
 
   const handleSendRecoveryOtp = async () => {
     const rawTarget = (recoveryTarget || loginIdentifier).trim();
@@ -203,21 +226,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
 
+      let finalUser = authRes.user;
+      try {
+        const fsProfile = await syncGooglePatientProfileToFirestore({
+          name: authRes.user.full_name,
+          phone: authRes.user.phone,
+          district: authRes.user.district,
+          avatar: gResult.user.photoURL || undefined
+        });
+        if (fsProfile) {
+          finalUser = {
+            ...authRes.user,
+            full_name: fsProfile.name || authRes.user.full_name,
+            phone: fsProfile.phone || authRes.user.phone,
+            district: fsProfile.district || authRes.user.district
+          };
+        }
+      } catch (fsErr) {
+        console.warn('Cloud Firestore profile sync warning:', fsErr);
+      }
+
       triggerHaptic('success');
       addActivityLog({
         actorType: 'patient',
-        actorName: authRes.user.full_name,
+        actorName: finalUser.full_name,
         action: authRes.isNewGoogleUser ? 'Google Account Registered' : 'Google Account Signed In',
         category: 'security',
-        targetEmail: authRes.user.email,
-        details: `Verified via Google Firebase Auth (${authRes.user.email}).`,
+        targetEmail: finalUser.email,
+        details: `Verified via Google Firebase Auth (${finalUser.email}).`,
         status: 'completed'
       });
 
       if (authRes.isNewGoogleUser) {
-        onPatientRegistered(authRes.user);
+        onPatientRegistered(finalUser);
       } else {
-        onLoginSuccess(authRes.user);
+        onLoginSuccess(finalUser);
       }
     } catch (err: any) {
       const code = String(err?.code || '');
@@ -367,26 +410,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         const newFails = failedAttempts + 1;
         setFailedAttempts(newFails);
-        if (newFails >= 3) {
-          setShowRecoveryFlow(true);
-          if (!recoveryTarget && iden) {
-            setRecoveryTarget(iden);
-          }
-        }
         if (newFails >= 5) {
           setLockoutExpiry(Date.now() + 60000);
           setError('Security Lockout: 5 failed attempts reached. Sign-in locked for 60 seconds.');
-        } else if (newFails >= 3) {
-          setError(
-            language === 'np'
-              ? `३ पटक गलत पासवर्ड प्रयास! तलको गुगल जिमेल ओटीपी मार्फत खाता रिकभरी सक्रिय गरिएको छ।`
-              : `Security Alert: 3 failed password attempts detected. Account recovery via Gmail OTP is unlocked below to reset your password.`
-          );
         } else {
           setError(
-            res.error || (language === 'np'
-              ? `गलत प्रयोगकर्ता नाम वा पासवर्ड। बाँकी प्रयास: ${5 - newFails}।`
-              : `Invalid credentials. Attempts remaining before temporary lockout: ${5 - newFails}.`)
+            language === 'np'
+              ? 'यो खाता वा पासवर्ड फेला परेन। यदि तपाईंले अझै खाता बनाउनुभएको छैन भने Google मार्फत जारी राख्नुहोस् वा तल नयाँ खाता दर्ता गर्नुहोस्।'
+              : 'No matching account or password found. If you have not registered yet, Continue with Google above or register a new patient account.'
           );
         }
       }
@@ -706,9 +737,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Success / Error Alerts */}
         {error && (
-          <div className="mb-3 p-2.5 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-[11px] font-bold flex items-center gap-1.5 animate-in fade-in">
-            <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-            <span>{error}</span>
+          <div className="mb-3 p-3 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-[11px] font-semibold space-y-2 animate-in fade-in">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+              <span>{error}</span>
+            </div>
+            {activeTab === 'login' && !lockoutExpiry && (
+              <div className="flex flex-wrap items-center gap-2 pl-6">
+                <button
+                  type="button"
+                  onClick={() => switchToRegisterWithPrefill()}
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-900 dark:text-white font-bold text-[11px] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                >
+                  {language === 'np' ? 'नयाँ खाता दर्ता गर्नुहोस् →' : 'Create Patient Account →'}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -793,12 +837,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </button>
               </div>
 
-              {/* Forgot Password / Account Recovery Toggle */}
+              {/* Forgot Password / Sign-In Help Toggle */}
               <div className="flex items-center justify-between pt-1.5 px-0.5">
-                <span className="text-[11px] text-slate-500 font-medium">
+                <span className="text-[11px] text-slate-500 font-medium tabular-nums">
                   {failedAttempts > 0 && (
-                    <span className={failedAttempts >= 3 ? "text-red-600 dark:text-red-400 font-bold" : "text-amber-600 dark:text-amber-400"}>
-                      Failed attempts: {failedAttempts}/5
+                    <span className={failedAttempts >= 4 ? "text-red-600 dark:text-red-400 font-semibold" : "text-slate-600 dark:text-slate-400"}>
+                      Attempts: {failedAttempts}/5
                     </span>
                   )}
                 </span>
@@ -810,34 +854,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       setRecoveryTarget(loginIdentifier);
                     }
                   }}
-                  className="text-[11px] font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 underline cursor-pointer"
+                  className="text-[11px] font-bold text-teal-700 hover:text-teal-800 dark:text-teal-400 dark:hover:text-teal-300 underline cursor-pointer"
                 >
                   {showRecoveryFlow
-                    ? (language === 'np' ? 'खाता रिकभरी बन्द गर्नुहोस्' : 'Hide recovery')
-                    : (language === 'np' ? 'पासवर्ड बिर्सनुभयो? इमेलबाट रिकभर गर्नुहोस्' : 'Forgot password? Reset via Email')}
+                    ? (language === 'np' ? 'सहायता बन्द गर्नुहोस्' : 'Hide help')
+                    : emailRecoveryEnabled
+                    ? (language === 'np' ? 'पासवर्ड बिर्सनुभयो? इमेलबाट रिकभर गर्नुहोस्' : 'Forgot password? Reset via Email')
+                    : (language === 'np' ? 'लगइन समस्या भयो?' : 'Trouble signing in?')}
                 </button>
               </div>
             </div>
 
-            {/* Email OTP Account Recovery Card */}
+            {/* Sign-In Help / Email OTP Recovery Card */}
             {showRecoveryFlow && (
-              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950/50 dark:to-indigo-950/50 border-2 border-blue-400 dark:border-blue-700 space-y-3 animate-in fade-in slide-in-from-top-2 shadow-sm">
+              emailRecoveryEnabled ? (
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3 animate-in fade-in">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+                    <div className="w-7 h-7 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
                       <Mail className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <span>Account Recovery via Email</span>
-                        {failedAttempts >= 3 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 text-[10px] font-bold">
-                            3+ Tries Triggered
-                          </span>
-                        )}
+                      <h4 className="font-bold text-xs text-slate-900 dark:text-white">
+                        Account Recovery via Email
                       </h4>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                        Receive a secure 6-digit OTP code to verify identity &amp; reset password.
+                        Receive a 6-digit verification code to reset your password.
                       </p>
                     </div>
                   </div>
@@ -851,9 +893,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 {recoveryErrorMsg && (
-                  <div className="p-2 rounded-xl bg-red-100/80 dark:bg-red-900/40 text-red-700 dark:text-red-300 text-[11px] font-semibold flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{recoveryErrorMsg}</span>
+                  <div className="p-2.5 rounded-xl bg-red-100/80 dark:bg-red-900/40 text-red-700 dark:text-red-300 text-[11px] font-semibold space-y-1.5">
+                    <div className="flex items-start gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{recoveryErrorMsg}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => switchToRegisterWithPrefill(recoveryTarget)}
+                      className="ml-5 underline font-bold text-slate-900 dark:text-white cursor-pointer"
+                    >
+                      Register a new patient account instead →
+                    </button>
                   </div>
                 )}
 
@@ -879,14 +930,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           value={recoveryTarget}
                           onChange={(e) => setRecoveryTarget(e.target.value)}
                           placeholder="Enter your username or registered email"
-                          className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={handleSendRecoveryOtp}
                         disabled={isSendingRecoveryOtp}
-                        className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors shrink-0 disabled:opacity-50"
+                        className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 disabled:opacity-50 whitespace-nowrap"
                       >
                         {isSendingRecoveryOtp ? (
                           <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -900,7 +951,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-2.5 pt-1 border-t border-blue-200 dark:border-blue-800">
+                  <div className="space-y-2.5 pt-1 border-t border-slate-200 dark:border-slate-800">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Enter 6-Digit OTP Code:
@@ -911,7 +962,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         value={recoveryEnteredOtp}
                         onChange={(e) => setRecoveryEnteredOtp(e.target.value.replace(/[^0-9]/g, ''))}
                         placeholder="••••••"
-                        className="w-full text-center py-2 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm font-mono tracking-[0.3em] font-bold text-blue-700 dark:text-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="w-full text-center py-2 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm font-mono tracking-[0.3em] font-bold text-teal-700 dark:text-teal-300 focus:outline-none focus:ring-2 focus:ring-teal-500"
                       />
                     </div>
 
@@ -926,7 +977,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             value={recoveryNewPassword}
                             onChange={(e) => setRecoveryNewPassword(e.target.value)}
                             placeholder="Min 8 chars"
-                            className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                            className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
                           />
                           <button
                             type="button"
@@ -947,7 +998,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           value={recoveryConfirmPassword}
                           onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
                           placeholder="Re-enter password"
-                          className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
                         />
                       </div>
                     </div>
@@ -967,7 +1018,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         type="button"
                         onClick={handleVerifyOtpAndResetPassword}
                         disabled={isResettingPassword}
-                        className="flex-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+                        className="flex-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {isResettingPassword ? (
                           <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -982,12 +1033,52 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 )}
               </div>
+              ) : (
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5 animate-in fade-in">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-xs text-slate-900 dark:text-white">
+                      {language === 'np' ? 'नयाँ खाता वा Google साइन-इन प्रयोग गर्नुहोस्' : 'New Patient or Forgot Password'}
+                    </h4>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                      {language === 'np'
+                        ? 'आधिकारिक इमेल रिकभरी सक्रिय नहुँदा Google बाट सिधै प्रवेश गर्नुहोस् वा नयाँ बिरामी खाता दर्ता गर्नुहोस्।'
+                        : 'Email password reset will unlock once the official Xenon Health mail server is connected. Use Continue with Google for instant access or register a new patient account.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowRecoveryFlow(false)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleGoogleContinue}
+                    disabled={loading}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-700 text-white font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                  >
+                    Continue with Google
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchToRegisterWithPrefill()}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                  >
+                    Register New Patient Account
+                  </button>
+                </div>
+              </div>
+              )
             )}
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-blue-700 hover:from-red-700 hover:to-blue-800 text-white font-bold text-xs shadow-md shadow-red-600/20 cursor-pointer transition-all hover:scale-[1.01] flex items-center justify-center gap-2 min-h-[42px]"
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white font-bold text-xs shadow-sm cursor-pointer transition-colors flex items-center justify-center gap-2 min-h-[42px] disabled:opacity-60"
             >
               {loading ? (
                 <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1328,7 +1419,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <span>Administrator PIN Reset Required</span>
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                        For clinical security, practitioner PIN resets must be issued by an authenticated System Administrator from the Admin Console (<span className="font-mono font-bold text-blue-700 dark:text-blue-300">/cms/admin</span>) to issue a new PIN for {selectedDoctorForAuth.name}.
+                        For clinical security, practitioner PIN resets must be issued exclusively by an authenticated System Administrator for {selectedDoctorForAuth.name}.
                       </p>
 
                       <button
@@ -1413,7 +1504,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="email"
                   value={patEmail}
                   onChange={(e) => setPatEmail(e.target.value)}
-                  placeholder="ramesh@gmail.com"
+                  placeholder="name@example.com"
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 />
               </div>

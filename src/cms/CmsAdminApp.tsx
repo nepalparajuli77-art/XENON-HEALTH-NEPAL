@@ -3,7 +3,6 @@ import {
   Activity,
   Building2,
   Calendar,
-  Clock,
   DatabaseBackup,
   FileWarning,
   Globe,
@@ -113,8 +112,6 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Idle countdown timer (15m = 900s)
-  const [idleRemainingSec, setIdleRemainingSec] = useState(900);
   const lastInteractionRef = useRef<number>(Date.now());
 
   // Step-Up modal state
@@ -142,6 +139,9 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
     try {
       const sess = await cmsApi.getSession();
       cmsApi.setCsrfToken(sess.csrfToken);
+      if (sess.adminRoute && typeof window !== 'undefined' && window.location.pathname !== sess.adminRoute) {
+        window.history.replaceState({}, '', sess.adminRoute);
+      }
       setSession(sess);
       lastInteractionRef.current = Date.now();
       refreshQueueCount();
@@ -183,14 +183,12 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
     const idleMs = session.idleTimeoutMs || 15 * 60 * 1000;
     const interval = setInterval(() => {
       const leftMs = Math.max(0, idleMs - (Date.now() - lastInteractionRef.current));
-      const leftSec = Math.ceil(leftMs / 1000);
-      setIdleRemainingSec(leftSec);
-      if (leftSec <= 0) {
+      if (leftMs <= 0) {
         cmsApi.logout().catch(() => {});
         setSession(null);
-        showToast('Signed out after 15 minutes of inactivity.');
+        showToast('Signed out due to inactivity.');
       }
-    }, 1000);
+    }, 5000);
 
     return () => {
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
@@ -198,17 +196,6 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
       clearInterval(interval);
     };
   }, [session, showToast]);
-
-  const handleStaySignedIn = async () => {
-    try {
-      const s = await cmsApi.getSession();
-      setSession(s);
-      lastInteractionRef.current = Date.now();
-      showToast('Session extended.');
-    } catch {
-      setSession(null);
-    }
-  };
 
   const handleSignOut = async () => {
     await cmsApi.logout();
@@ -264,6 +251,9 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
         onRetryStatus={loadInitialAuth}
         onAuthenticated={(snapshot) => {
           cmsApi.setCsrfToken(snapshot.csrfToken);
+          if (snapshot.adminRoute && typeof window !== 'undefined' && window.location.pathname !== snapshot.adminRoute) {
+            window.history.replaceState({}, '', snapshot.adminRoute);
+          }
           setSession(snapshot);
           lastInteractionRef.current = Date.now();
           refreshQueueCount();
@@ -277,11 +267,6 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
     typeof window !== 'undefined' &&
     window.location.hostname !== 'localhost' &&
     window.location.hostname !== '127.0.0.1';
-
-  const mins = Math.floor(idleRemainingSec / 60);
-  const secs = idleRemainingSec % 60;
-  const countdownText = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  const isTimerWarning = idleRemainingSec <= 120;
 
   const activeNavMeta = allowedTabsFlat.find((i) => i.id === activeTab) || allowedTabsFlat[0];
 
@@ -341,26 +326,6 @@ export const CmsAdminApp: React.FC<CmsAdminAppProps> = ({
             <span>Search</span>
             <kbd className="font-mono text-[10px] opacity-75">⌘K</kbd>
           </button>
-
-          {/* Idle Session Timer */}
-          <div
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono tabular-nums ${
-              isTimerWarning ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300' : ''
-            }`}
-            style={!isTimerWarning ? { borderColor: 'var(--cms-line)', color: 'var(--cms-ink-muted)' } : undefined}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>{countdownText}</span>
-            {isTimerWarning && (
-              <button
-                type="button"
-                onClick={handleStaySignedIn}
-                className="ml-1 underline font-sans font-semibold cursor-pointer"
-              >
-                Stay signed in
-              </button>
-            )}
-          </div>
 
           <div className="hidden md:flex items-center gap-2">
             <span className="text-xs font-medium">{session.staff.fullName}</span>

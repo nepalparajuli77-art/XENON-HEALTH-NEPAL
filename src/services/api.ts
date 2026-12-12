@@ -102,6 +102,17 @@ class ApiService {
   // USER & AUTHENTICATION SERVICES
   // --------------------------------------------------------------------------
 
+  async getAuthCapabilities(): Promise<{ emailRecoveryEnabled: boolean }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/auth/capabilities`);
+      if (!res.ok) return { emailRecoveryEnabled: false };
+      const data = await res.json();
+      return { emailRecoveryEnabled: Boolean(data?.emailRecoveryEnabled) };
+    } catch {
+      return { emailRecoveryEnabled: false };
+    }
+  }
+
   async claimAccount(identifier: string, newPassword: string): Promise<AuthResponse> {
     try {
       const res = await fetch(`${this.baseUrl}/auth/claim-account`, {

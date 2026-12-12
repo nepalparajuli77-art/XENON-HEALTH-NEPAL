@@ -687,11 +687,8 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                       <span>Administrator PIN Reset</span>
                     </div>
                     <p className="text-[11px] text-blue-800/90 dark:text-blue-300/80 mt-1 leading-relaxed">
-                      For practitioner security, PIN resets are issued exclusively by an authenticated System Administrator in the Admin Console.
+                      For practitioner security, PIN resets are issued exclusively by an authenticated System Administrator.
                     </p>
-                    <div className="mt-1.5 font-mono font-bold text-xs text-blue-950 dark:text-white bg-white/80 dark:bg-slate-900 px-2 py-1 rounded border border-blue-200 dark:border-blue-800">
-                      /cms/admin
-                    </div>
                   </div>
 
                   <div className="text-center pt-1">

@@ -6,13 +6,18 @@ import { z } from 'zod';
 import {
   createCmsSession,
   destroyCmsSession,
+  generateDynamicAdminPath,
   getClientIp,
+  hasValidAdminGateCookie,
   listActiveCmsSessions,
+  mintAdminGateCookie,
+  normalizeAdminPathCandidate,
   readCmsSessionFromRequest,
   requireCmsCsrfAndOrigin,
   requireCmsRole,
   requireCmsSession,
   requireFreshAuth,
+  resolveAdminRoutePath,
   revokeAllCmsSessions,
   revokeSessionsForStaff,
   rotateCmsSession,
@@ -308,13 +313,21 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     });
   });
 
-  // Attach CMS session if present BEFORE CSRF/Origin validation
+  // Attach CMS session if present BEFORE Gate & CSRF/Origin validation
   router.use((req: CmsRequest, _res, next) => {
     const sess = readCmsSessionFromRequest(req);
     if (sess) {
       req.cmsSession = sess;
     }
     next();
+  });
+
+  // Require valid dynamic page gate cookie (or active CMS session) so direct endpoint probing returns 404
+  router.use((req: CmsRequest, res, next) => {
+    if (req.cmsSession || hasValidAdminGateCookie(req)) {
+      return next();
+    }
+    return res.status(404).json({ success: false, error: 'Not found.' });
   });
 
   // Enforce Origin + X-XH-CSRF on all mutating routes under /api/cms/* (except GET /content)
@@ -413,8 +426,13 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       lastLoginAt: nowIso
     };
     db.cmsStaff.push(owner);
+    const activeAdminRoute = resolveAdminRoutePath(db, {
+      ensureForExistingOwner: true,
+      saveDb: deps.saveDb
+    });
     deps.saveDb(db);
 
+    mintAdminGateCookie(req, res);
     const session = createCmsSession(req, res, owner);
     appendCmsAudit(deps, {
       actorId: owner.id,
@@ -422,7 +440,7 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       actorRole: 'owner',
       action: 'CMS_OWNER_BOOTSTRAPPED',
       target: owner.email,
-      summary: 'Initial workspace owner registered and CMS admin session started.',
+      summary: 'Initial workspace owner verified and CMS admin session started.',
       severity: 'warning',
       ip: getClientIp(req),
       withReceipt: true
@@ -435,7 +453,8 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       authAt: session.authAt,
       expiresAt: session.exp,
       idleTimeoutMs: CMS_IDLE_TIMEOUT_MS,
-      stepUpFreshUntil: session.authAt + 300 * 1000
+      stepUpFreshUntil: session.authAt + 300 * 1000,
+      adminRoute: activeAdminRoute
     });
   });
 
@@ -500,8 +519,13 @@ export function createCmsRouter(deps: CmsRouterDeps) {
         staff.lastLoginAt = nowIso;
         staff.updatedAt = nowIso;
       }
+      const activeAdminRoute = resolveAdminRoutePath(db, {
+        ensureForExistingOwner: true,
+        saveDb: deps.saveDb
+      });
       deps.saveDb(db);
 
+      mintAdminGateCookie(req, res);
       const session = createCmsSession(req, res, staff);
       appendCmsAudit(deps, {
         actorId: staff.id,
@@ -521,7 +545,8 @@ export function createCmsRouter(deps: CmsRouterDeps) {
         authAt: session.authAt,
         expiresAt: session.exp,
         idleTimeoutMs: CMS_IDLE_TIMEOUT_MS,
-        stepUpFreshUntil: session.authAt + 300 * 1000
+        stepUpFreshUntil: session.authAt + 300 * 1000,
+        adminRoute: activeAdminRoute
       });
     }
 
@@ -560,8 +585,13 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     }
     staff.lastLoginAt = new Date().toISOString();
     staff.updatedAt = new Date().toISOString();
+    const activeAdminRoute = resolveAdminRoutePath(db, {
+      ensureForExistingOwner: true,
+      saveDb: deps.saveDb
+    });
     deps.saveDb(db);
 
+    mintAdminGateCookie(req, res);
     const session = createCmsSession(req, res, staff);
     appendCmsAudit(deps, {
       actorId: staff.id,
@@ -581,7 +611,8 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       authAt: session.authAt,
       expiresAt: session.exp,
       idleTimeoutMs: CMS_IDLE_TIMEOUT_MS,
-      stepUpFreshUntil: session.authAt + 300 * 1000
+      stepUpFreshUntil: session.authAt + 300 * 1000,
+      adminRoute: activeAdminRoute
     });
   });
 
@@ -595,6 +626,10 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       destroyCmsSession(req, res);
       return res.status(401).json({ success: false, code: 'CMS_AUTH_REQUIRED', error: 'Account revoked.' });
     }
+    const activeAdminRoute = resolveAdminRoutePath(db, {
+      ensureForExistingOwner: true,
+      saveDb: deps.saveDb
+    });
     return res.json({
       success: true,
       staff: sanitizeStaffPublic(staff),
@@ -602,7 +637,8 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       authAt: s.authAt,
       expiresAt: s.exp,
       idleTimeoutMs: CMS_IDLE_TIMEOUT_MS,
-      stepUpFreshUntil: s.authAt + 300 * 1000
+      stepUpFreshUntil: s.authAt + 300 * 1000,
+      adminRoute: activeAdminRoute
     });
   });
 
@@ -1410,6 +1446,10 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       ensureCmsCollections(db);
 
       const envAdmin = getEnvAdminCredentials();
+      const activeAdminRoute = resolveAdminRoutePath(db, {
+        ensureForExistingOwner: true,
+        saveDb: deps.saveDb
+      });
       const admins = db.cmsStaff
         .filter((s: CmsStaffMember) => s.status === 'active')
         .map((s: CmsStaffMember) => ({
@@ -1417,7 +1457,7 @@ export function createCmsRouter(deps: CmsRouterDeps) {
           userId: s.email,
           fullName: s.fullName,
           role: s.role === 'owner' ? 'Single Administrator' : s.role,
-          loginPath: '/cms/admin',
+          loginPath: activeAdminRoute,
           passwordStatus: envAdmin && s.email.toLowerCase() === envAdmin.userId.toLowerCase()
             ? 'Configured via server secret (CMS_ADMIN_PASSWORD) + scrypt hash'
             : 'Configured (one-way server scrypt hash)',
@@ -2024,6 +2064,78 @@ export function createCmsRouter(deps: CmsRouterDeps) {
         withReceipt: true
       });
       return res.json({ success: true, snapshot });
+    }
+  );
+
+  // Dynamic Admin URL Inspection & Rotation (Owner + Step-Up Only)
+  router.get(
+    '/system/admin-route',
+    requireCmsSession,
+    requireCmsRole('owner'),
+    requireFreshAuth(300),
+    (_req: CmsRequest, res: Response) => {
+      const db = deps.getDb();
+      const adminRoute = resolveAdminRoutePath(db, {
+        ensureForExistingOwner: true,
+        saveDb: deps.saveDb
+      });
+      return res.json({
+        success: true,
+        adminRoute,
+        envLocked: Boolean(normalizeAdminPathCandidate((process.env.CMS_ADMIN_PATH || '').trim()))
+      });
+    }
+  );
+
+  router.post(
+    '/system/admin-route',
+    requireCmsSession,
+    requireCmsRole('owner'),
+    requireFreshAuth(300),
+    (req: CmsRequest, res: Response) => {
+      if (normalizeAdminPathCandidate((process.env.CMS_ADMIN_PATH || '').trim())) {
+        return res.status(409).json({
+          success: false,
+          error: 'Dynamic path is currently locked by the CMS_ADMIN_PATH environment secret.'
+        });
+      }
+
+      const mode = req.body?.mode === 'custom' ? 'custom' : 'rotate';
+      let nextPath: string | null = null;
+      if (mode === 'custom') {
+        nextPath = normalizeAdminPathCandidate(String(req.body?.customSlug || ''));
+        if (!nextPath) {
+          return res.status(400).json({
+            success: false,
+            error: 'Secret path must be 6–64 characters (letters, numbers, -, _) and cannot use reserved public paths.'
+          });
+        }
+      } else {
+        nextPath = generateDynamicAdminPath();
+      }
+
+      const db = deps.getDb();
+      db.cmsAdminRoute = nextPath;
+      deps.saveDb(db);
+      mintAdminGateCookie(req, res);
+
+      const entry = appendCmsAudit(deps, {
+        actorId: req.cmsSession!.staffId,
+        actorEmail: req.cmsSession!.email,
+        actorRole: req.cmsSession!.role,
+        action: 'CMS_ADMIN_ROUTE_ROTATED',
+        target: 'admin_console_route',
+        summary: 'Rotated private dynamic administrator URL.',
+        severity: 'warning',
+        ip: getClientIp(req),
+        withReceipt: true
+      });
+
+      return res.json({
+        success: true,
+        adminRoute: nextPath,
+        receiptId: entry.receiptId
+      });
     }
   );
 

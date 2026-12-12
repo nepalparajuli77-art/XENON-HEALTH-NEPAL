@@ -26,6 +26,7 @@ export interface CmsSessionSnapshot {
   expiresAt: number;
   idleTimeoutMs: number;
   stepUpFreshUntil: number;
+  adminRoute?: string;
 }
 
 export interface CmsDraftItem {
@@ -572,6 +573,17 @@ class CmsApiClient {
 
   downloadBackup() {
     return this.request<{ success: boolean; snapshot: any }>('/system/backup');
+  }
+
+  getAdminRoute() {
+    return this.request<{ success: boolean; adminRoute: string; envLocked: boolean }>('/system/admin-route');
+  }
+
+  rotateAdminRoute(payload: { mode: 'rotate' | 'custom'; customSlug?: string }) {
+    return this.request<{ success: boolean; adminRoute: string; receiptId?: string }>('/system/admin-route', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
   }
 }
 

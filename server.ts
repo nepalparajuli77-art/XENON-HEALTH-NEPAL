@@ -47,7 +47,14 @@ import type {
 } from './src/types';
 
 import { createCmsRouter } from './server/cms/router';
-import { getClientIp, readCmsSessionFromRequest, requireCmsRole, type CmsRequest } from './server/cms/session';
+import {
+  getClientIp,
+  mintAdminGateCookie,
+  readCmsSessionFromRequest,
+  requireCmsRole,
+  resolveAdminRoutePath,
+  type CmsRequest
+} from './server/cms/session';
 import { hashPasswordScrypt, verifyStoredPassword } from './server/cms/password';
 import { getRuntimeSecret } from './server/runtimeSecrets';
 
@@ -74,7 +81,12 @@ app.disable('x-powered-by');
 app.use((req, res, next) => {
   const isProd = process.env.NODE_ENV === 'production';
   const lowerPath = req.path.toLowerCase();
+  const activeAdminPath =
+    typeof serverDb !== 'undefined'
+      ? resolveAdminRoutePath(serverDb)
+      : '/cms/admin';
   const isCmsRoute =
+    req.path === activeAdminPath ||
     lowerPath === '/cms' ||
     lowerPath.startsWith('/cms/') ||
     lowerPath.startsWith('/api/cms');
@@ -625,6 +637,7 @@ export interface DatabaseSchema {
   cmsDrafts?: any[];
   cmsAuditLogs?: any[];
   cmsBreakGlass?: any[];
+  cmsAdminRoute?: string;
   sitemapConfig?: SitemapConfigState;
   cmsContent?: CmsSiteContent;
   lastUpdated: string;
@@ -1370,7 +1383,7 @@ app.post('/api/auth/google', rateLimitMiddleware(30, 60000), async (req, res) =>
   if (existing && String(existing.role) === 'developer') {
     return res.status(403).json({
       success: false,
-      error: 'Staff administrators sign in exclusively via /cms/admin.'
+      error: 'Restricted administrator access.'
     });
   }
 
@@ -1779,6 +1792,15 @@ app.post('/api/auth/logout', (req, res) => {
 
 const resetOtpHourlyQuota = new Map<string, { count: number; resetAt: number }>();
 
+// Public auth capability flags (exposes zero credentials or internal secrets)
+app.get('/api/auth/capabilities', (_req, res) => {
+  const cfg = getEmailRuntimeConfig();
+  return res.json({
+    success: true,
+    emailRecoveryEnabled: Boolean(cfg.smtpConfigured)
+  });
+});
+
 // Request Password Reset OTP (Dispatches via server Gmail SMTP or optional Workspace fallback; capped 3/hr)
 app.post('/api/auth/request-reset', rateLimitMiddleware(10, 60000), async (req, res) => {
   const { identifier, googleAccessToken } = req.body || {};
@@ -1801,12 +1823,25 @@ app.post('/api/auth/request-reset', rateLimitMiddleware(10, 60000), async (req, 
   if (cleanId === 'developer' || cleanId === 'dev' || cleanId === 'admin') {
     return res.status(403).json({
       success: false,
-      error: 'Staff administrator password updates are restricted to /cms/admin.'
+      error: 'Administrator password resets are not permitted via public recovery.'
+    });
+  }
+
+  const emailCfg = getEmailRuntimeConfig();
+  if (!emailCfg.smtpConfigured && !(typeof googleAccessToken === 'string' && googleAccessToken.trim().length > 10)) {
+    return res.status(503).json({
+      success: false,
+      code: 'EMAIL_RECOVERY_UNCONFIGURED',
+      error: 'Email OTP recovery is not active yet. Please sign in with Google or register a new patient account.'
     });
   }
 
   if (!user) {
-    return res.status(404).json({ success: false, error: 'Account not found in database.' });
+    return res.status(404).json({
+      success: false,
+      code: 'ACCOUNT_NOT_FOUND',
+      error: 'No patient account is registered with that username or email yet. Please register a new account or Continue with Google.'
+    });
   }
 
   if (!user.email || !isValidEmailAddress(user.email)) {
@@ -3888,13 +3923,25 @@ function getSeoHospitals(): any[] {
 function getRouteSeoMeta(
   reqPath: string,
   lang: 'en' | 'np',
-  query?: { doctorId?: string; hospitalId?: string; hasAuthParam?: boolean }
+  query?: { doctorId?: string; hospitalId?: string; hasAuthParam?: boolean; adminEntry?: boolean }
 ): RouteSeoMeta {
   const clean = reqPath.toLowerCase().replace(/\/+$/, '') || '/';
   const isNp = lang === 'np';
   const defaultRobots = query?.hasAuthParam
     ? 'noindex, nofollow'
     : 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1';
+
+  if (query?.adminEntry) {
+    return {
+      canonicalPath: reqPath,
+      title: 'Workspace | XENON HEALTH',
+      description: 'Restricted workspace for XENON HEALTH.',
+      heading: 'XENON HEALTH Workspace',
+      breadcrumbName: 'Workspace',
+      robots: 'noindex, nofollow, noarchive',
+      lang: 'en'
+    };
+  }
 
   // Deep-link doctor profile SEO
   if ((clean === '/doctors' || clean === '/nmc' || clean === '/nmc-verification' || clean === '/book') && query?.doctorId) {
@@ -4042,17 +4089,6 @@ function getRouteSeoMeta(
         breadcrumbName: 'Lab & Radiology',
         robots: defaultRobots,
         lang
-      };
-    case '/cms/admin':
-    case '/cms':
-      return {
-        canonicalPath: '/cms/admin',
-        title: 'Admin & Operations | XENON HEALTH',
-        description: 'Restricted operations workspace for XENON HEALTH Nepal.',
-        heading: 'XENON HEALTH Operations Workspace',
-        breadcrumbName: 'Operations',
-        robots: 'noindex, nofollow, noarchive',
-        lang: 'en'
       };
     case '/xenon':
     case '/':
@@ -4289,13 +4325,23 @@ function buildRouteJsonLd(origin: string, meta: RouteSeoMeta): string {
   return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
 }
 
-function renderSeoHtml(templateHtml: string, req: express.Request, nonce?: string): string {
+function renderSeoHtml(
+  templateHtml: string,
+  req: express.Request,
+  nonce?: string,
+  options?: { adminEntry?: boolean }
+): string {
   const origin = resolvePublicOrigin(req);
   const lang: 'en' | 'np' = req.query.lang === 'np' ? 'np' : 'en';
   const doctorId = typeof req.query.doctor === 'string' ? req.query.doctor.trim() : typeof req.query.doctor_id === 'string' ? req.query.doctor_id.trim() : undefined;
   const hospitalId = typeof req.query.hospital === 'string' ? req.query.hospital.trim() : typeof req.query.hospital_id === 'string' ? req.query.hospital_id.trim() : undefined;
   const hasAuthParam = Boolean(req.query.auth);
-  const meta = getRouteSeoMeta(req.path, lang, { doctorId, hospitalId, hasAuthParam });
+  const meta = getRouteSeoMeta(req.path, lang, {
+    doctorId,
+    hospitalId,
+    hasAuthParam,
+    adminEntry: options?.adminEntry
+  });
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
   const ogImageUrl = `${origin}/og-image.svg`;
   const jsonLd = buildRouteJsonLd(origin, meta);
@@ -4367,6 +4413,12 @@ function renderSeoHtml(templateHtml: string, req: express.Request, nonce?: strin
     /<script id="xenon-ld-json" type="application\/ld\+json">[\s\S]*?<\/script>/i,
     `<script id="xenon-ld-json" type="application/ld+json"${nonceAttr}>\n${jsonLd}\n    </script>`
   );
+  if (options?.adminEntry) {
+    html = html.replace(
+      /<\/head>/i,
+      `<script${nonceAttr}>window.__XENON_ADMIN_ENTRY__ = true;</script>\n  </head>`
+    );
+  }
   if (nonce) {
     html = html.replace(/<script(?![^>]*\bnonce=)([^>]*)>/gi, `<script${nonceAttr}$1>`);
   }
@@ -4493,6 +4545,24 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   });
 });
 
+const PUBLIC_SPA_PATHS = new Set([
+  '/',
+  '/dashboard',
+  '/records',
+  '/book',
+  '/doctors',
+  '/hospitals',
+  '/lab',
+  '/xenon',
+  '/emergency',
+  '/nmc',
+  '/nmc-verification',
+  '/altitude',
+  '/offline-guide',
+  '/location-medevac',
+  '/map'
+]);
+
 // Start dev server or production static handler with route-specific SEO HTML rendering
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
@@ -4506,17 +4576,32 @@ async function startServer() {
       if (req.path.startsWith('/api/') || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
         return next();
       }
-      if (req.path.toLowerCase() === '/cms' || req.path.toLowerCase().startsWith('/cms/')) {
+      const lowerReqPath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
+      const existingSession = readCmsSessionFromRequest(req);
+      const activeAdminPath = resolveAdminRoutePath(serverDb, {
+        ensureForExistingOwner: Boolean(existingSession),
+        saveDb: saveDatabase
+      });
+      if ((lowerReqPath === '/cms' || lowerReqPath === '/cms/admin') && existingSession && activeAdminPath !== req.path) {
+        mintAdminGateCookie(req, res);
+        return res.redirect(302, activeAdminPath);
+      }
+      const isAuthorizedAdminEntry = req.path === activeAdminPath;
+      if (isAuthorizedAdminEntry) {
         if (process.env.CMS_DISABLED === 'true') {
           return res.status(503).type('text/plain').send('Service Temporarily Unavailable');
         }
+        mintAdminGateCookie(req, res);
       }
+      const isNotFoundPath = !isAuthorizedAdminEntry && !PUBLIC_SPA_PATHS.has(lowerReqPath);
       try {
         const indexPath = path.join(process.cwd(), 'index.html');
         const rawTemplate = fs.readFileSync(indexPath, 'utf-8');
-        const seoHtml = renderSeoHtml(rawTemplate, req, res.locals.cspNonce);
+        const seoHtml = renderSeoHtml(rawTemplate, req, res.locals.cspNonce, {
+          adminEntry: isAuthorizedAdminEntry
+        });
         const transformed = await vite.transformIndexHtml(req.originalUrl, seoHtml);
-        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
+        res.status(isNotFoundPath ? 404 : 200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
       } catch (e: any) {
         vite.ssrFixStacktrace(e);
         next(e);
@@ -4530,15 +4615,30 @@ async function startServer() {
       if (req.path.startsWith('/api/') || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
         return next();
       }
-      if (req.path.toLowerCase() === '/cms' || req.path.toLowerCase().startsWith('/cms/')) {
+      const lowerReqPath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
+      const existingSession = readCmsSessionFromRequest(req);
+      const activeAdminPath = resolveAdminRoutePath(serverDb, {
+        ensureForExistingOwner: Boolean(existingSession),
+        saveDb: saveDatabase
+      });
+      if ((lowerReqPath === '/cms' || lowerReqPath === '/cms/admin') && existingSession && activeAdminPath !== req.path) {
+        mintAdminGateCookie(req, res);
+        return res.redirect(302, activeAdminPath);
+      }
+      const isAuthorizedAdminEntry = req.path === activeAdminPath;
+      if (isAuthorizedAdminEntry) {
         if (process.env.CMS_DISABLED === 'true') {
           return res.status(503).type('text/plain').send('Service Temporarily Unavailable');
         }
+        mintAdminGateCookie(req, res);
       }
+      const isNotFoundPath = !isAuthorizedAdminEntry && !PUBLIC_SPA_PATHS.has(lowerReqPath);
       try {
         const rawTemplate = fs.readFileSync(distIndexPath, 'utf-8');
-        const seoHtml = renderSeoHtml(rawTemplate, req, res.locals.cspNonce);
-        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(seoHtml);
+        const seoHtml = renderSeoHtml(rawTemplate, req, res.locals.cspNonce, {
+          adminEntry: isAuthorizedAdminEntry
+        });
+        res.status(isNotFoundPath ? 404 : 200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(seoHtml);
       } catch (e) {
         res.sendFile(distIndexPath);
       }

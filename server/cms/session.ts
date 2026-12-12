@@ -5,9 +5,40 @@ import { getRuntimeSecret } from '../runtimeSecrets';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 const ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours
+const GATE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export const CMS_COOKIE_PROD = '__Host-xh_admin';
 export const CMS_COOKIE_DEV = 'xh_admin';
+export const CMS_GATE_COOKIE_PROD = '__Host-xh_admin_gate';
+export const CMS_GATE_COOKIE_DEV = 'xh_admin_gate';
+
+const DYNAMIC_ROUTE_REGEX = /^\/[a-z0-9][a-z0-9_-]{5,63}$/i;
+const RESERVED_SLUGS = new Set([
+  'api',
+  'cms',
+  'cms/admin',
+  'admin',
+  'wp-admin',
+  'developer',
+  'login',
+  'dashboard',
+  'records',
+  'book',
+  'doctors',
+  'hospitals',
+  'lab',
+  'xenon',
+  'emergency',
+  'nmc',
+  'nmc-verification',
+  'altitude',
+  'offline-guide',
+  'location-medevac',
+  'map',
+  'assets',
+  'robots.txt',
+  'sitemap.xml'
+]);
 
 const COOKIE_SIGNING_KEY = getRuntimeSecret('SESSION_SECRET');
 
@@ -44,6 +75,56 @@ function isHttpsRequest(req: Request): boolean {
 
 function getActiveCookieName(req: Request): string {
   return isHttpsRequest(req) ? CMS_COOKIE_PROD : CMS_COOKIE_DEV;
+}
+
+function getGateCookieName(req: Request): string {
+  return isHttpsRequest(req) ? CMS_GATE_COOKIE_PROD : CMS_GATE_COOKIE_DEV;
+}
+
+export function normalizeAdminPathCandidate(raw: string): string | null {
+  const trimmed = String(raw || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!trimmed) return null;
+  if (RESERVED_SLUGS.has(trimmed.toLowerCase())) return null;
+  const withSlash = `/${trimmed}`;
+  if (!DYNAMIC_ROUTE_REGEX.test(withSlash)) return null;
+  return withSlash;
+}
+
+export function generateDynamicAdminPath(): string {
+  return `/gate-${crypto.randomBytes(8).toString('hex')}`;
+}
+
+export function resolveAdminRoutePath(
+  db: any,
+  opts?: { ensureForExistingOwner?: boolean; saveDb?: (nextDb: any) => void }
+): string {
+  const envRaw = (process.env.CMS_ADMIN_PATH || '').trim();
+  if (envRaw) {
+    const normalized = normalizeAdminPathCandidate(envRaw);
+    if (normalized) return normalized;
+  }
+
+  if (typeof db?.cmsAdminRoute === 'string') {
+    const validExisting = normalizeAdminPathCandidate(db.cmsAdminRoute);
+    if (validExisting) return validExisting;
+  }
+
+  const hasOwner =
+    Array.isArray(db?.cmsStaff) &&
+    db.cmsStaff.some((s: any) => s.role === 'owner' && s.status === 'active');
+
+  if (opts?.ensureForExistingOwner || hasOwner) {
+    const generated = generateDynamicAdminPath();
+    if (db && typeof db === 'object') {
+      db.cmsAdminRoute = generated;
+      if (opts?.saveDb) {
+        opts.saveDb(db);
+      }
+    }
+    return generated;
+  }
+
+  return '/cms/admin';
 }
 
 function signCookieValue(val: string): string {
@@ -108,6 +189,38 @@ function clearCmsCookie(res: Response, name: string, https: boolean) {
     parts.push('Secure');
   }
   res.append('Set-Cookie', parts.join('; '));
+}
+
+export function mintAdminGateCookie(req: Request, res: Response): void {
+  const now = Date.now();
+  const payload = JSON.stringify({
+    iat: now,
+    exp: now + GATE_TTL_MS,
+    iph: hashValue(getClientIp(req)),
+    uah: hashValue(String(req.headers['user-agent'] || 'unknown')),
+    nonce: crypto.randomBytes(8).toString('hex')
+  });
+  const encoded = Buffer.from(payload, 'utf8').toString('base64url');
+  const https = isHttpsRequest(req);
+  setCmsCookie(res, getGateCookieName(req), signCookieValue(encoded), https, Math.floor(GATE_TTL_MS / 1000));
+}
+
+export function hasValidAdminGateCookie(req: Request): boolean {
+  const cookies = parseCookies(req);
+  const signedVal = cookies[CMS_GATE_COOKIE_PROD] || cookies[CMS_GATE_COOKIE_DEV];
+  const encoded = verifySignedCookieValue(signedVal);
+  if (!encoded) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+      return false;
+    }
+    const reqIpHash = hashValue(getClientIp(req));
+    const reqUaHash = hashValue(String(req.headers['user-agent'] || 'unknown'));
+    return parsed.iph === reqIpHash && parsed.uah === reqUaHash;
+  } catch {
+    return false;
+  }
 }
 
 export function createCmsSession(req: Request, res: Response, staff: CmsStaffMember, existingSid?: string): CmsSession {
@@ -232,7 +345,7 @@ export function requireCmsSession(req: CmsRequest, res: Response, next: NextFunc
     return res.status(401).json({
       success: false,
       code: 'CMS_AUTH_REQUIRED',
-      error: 'Admin session expired or missing. Please sign in at /cms/admin.'
+      error: 'Admin session expired or missing.'
     });
   }
   session.lastActivityAt = Date.now();

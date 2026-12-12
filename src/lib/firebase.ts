@@ -8,7 +8,7 @@ import {
   type Auth,
   type User,
 } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer, type Firestore } from 'firebase/firestore';
+import { getFirestore, doc, getDoc, getDocFromServer, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
 import { firebaseConfig } from './firebaseConfig.ts';
 
 // Initialize Firebase client safely using verified configuration
@@ -215,3 +215,97 @@ export function handleFirestoreError(
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
+
+export interface FirestorePatientProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: 'patient' | 'doctor' | 'paramedic';
+  phone?: string;
+  avatar?: string;
+  district?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export async function syncGooglePatientProfileToFirestore(defaults: {
+  name?: string;
+  phone?: string;
+  district?: string;
+  avatar?: string;
+}): Promise<FirestorePatientProfile | null> {
+  const current = auth?.currentUser;
+  if (!current || !current.email || !current.emailVerified) {
+    return null;
+  }
+
+  const uid = current.uid;
+  const userDocPath = `users/${uid}`;
+  const userRef = doc(firestore, 'users', uid);
+
+  let existingSnap;
+  try {
+    existingSnap = await getDoc(userRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userDocPath);
+  }
+
+  const nowIso = new Date().toISOString();
+
+  if (existingSnap && existingSnap.exists()) {
+    const data = existingSnap.data() as Partial<FirestorePatientProfile>;
+    const nextDistrict = (data.district || defaults.district || 'Kathmandu').slice(0, 100);
+    const nextPhone = (data.phone || defaults.phone || '').slice(0, 40);
+    const nextName = (data.name || defaults.name || current.displayName || 'Patient').slice(0, 120);
+    const nextAvatar = (data.avatar || defaults.avatar || current.photoURL || '').slice(0, 500);
+
+    try {
+      await updateDoc(userRef, {
+        name: nextName,
+        ...(nextPhone ? { phone: nextPhone } : {}),
+        ...(nextAvatar ? { avatar: nextAvatar } : {}),
+        district: nextDistrict,
+        updatedAt: nowIso
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, userDocPath);
+    }
+
+    return {
+      id: uid,
+      name: nextName,
+      email: String(data.email || current.email),
+      role: (data.role as FirestorePatientProfile['role']) || 'patient',
+      phone: nextPhone,
+      avatar: nextAvatar,
+      district: nextDistrict,
+      createdAt: data.createdAt,
+      updatedAt: nowIso
+    };
+  }
+
+  const newDoc: FirestorePatientProfile = {
+    id: uid,
+    name: (defaults.name || current.displayName || 'Patient').slice(0, 120),
+    email: current.email.slice(0, 200),
+    role: 'patient',
+    district: (defaults.district || 'Kathmandu').slice(0, 100),
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  if (defaults.phone && defaults.phone.trim()) {
+    newDoc.phone = defaults.phone.trim().slice(0, 40);
+  }
+  if ((defaults.avatar || current.photoURL || '').trim()) {
+    newDoc.avatar = (defaults.avatar || current.photoURL || '').trim().slice(0, 500);
+  }
+
+  try {
+    await setDoc(userRef, newDoc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, userDocPath);
+  }
+
+  return newDoc;
+}
+

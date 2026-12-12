@@ -10,8 +10,7 @@ export const TAB_ROUTE_MAP: Record<string, string> = {
   xenon: '/xenon',
   emergency: '/emergency',
   offlineGuide: '/altitude',
-  locationMedevac: '/location-medevac',
-  cmsAdmin: '/cms/admin'
+  locationMedevac: '/location-medevac'
 };
 
 export const ROUTE_TAB_MAP: Record<string, string> = {
@@ -28,9 +27,7 @@ export const ROUTE_TAB_MAP: Record<string, string> = {
   altitude: 'offlineGuide',
   'offline-guide': 'offlineGuide',
   'location-medevac': 'locationMedevac',
-  map: 'locationMedevac',
-  'cms/admin': 'cmsAdmin',
-  cms: 'cmsAdmin'
+  map: 'locationMedevac'
 };
 
 export interface ParsedUrlState {
@@ -64,13 +61,17 @@ export function parseCurrentUrl(): ParsedUrlState {
   const searchParams = new URLSearchParams(window.location.search);
   const hash = window.location.hash.toLowerCase().replace(/^#\/?/, '');
 
-  // 1. Resolve Tab from Pathname or Hash or Search Params
+  // 1. Resolve Tab from server-authorized admin entry, pathname, hash, or search params
   let detectedTab: string | null = null;
 
-  if (pathname === 'developer' || pathname.startsWith('developer/')) {
+  if (Boolean((window as any).__XENON_ADMIN_ENTRY__)) {
+    detectedTab = 'cmsAdmin';
+  } else if (pathname === 'developer' || pathname.startsWith('developer/')) {
     detectedTab = 'notFound';
   } else if (pathname && ROUTE_TAB_MAP[pathname]) {
     detectedTab = ROUTE_TAB_MAP[pathname];
+  } else if (pathname) {
+    detectedTab = 'notFound';
   } else if (hash && ROUTE_TAB_MAP[hash]) {
     detectedTab = ROUTE_TAB_MAP[hash];
   } else if (searchParams.get('tab') && ROUTE_TAB_MAP[searchParams.get('tab')!]) {
@@ -129,7 +130,7 @@ export function getTabDocumentTitle(tab: string, language: Language = 'en'): str
     case 'locationMedevac':
       return isNp ? 'लाइभ जीपीएस अस्पताल र उद्धार नक्सा | XENON HEALTH' : 'Live GPS Hospital & Medevac Map | XENON HEALTH';
     case 'cmsAdmin':
-      return 'XENON Admin Console | XENON HEALTH';
+      return 'Workspace | XENON HEALTH';
     case 'notFound':
       return 'Page Not Found | XENON HEALTH';
     default:
@@ -222,7 +223,7 @@ export function syncUrlWithState(
 ): void {
   if (typeof window === 'undefined') return;
 
-  const basePath = TAB_ROUTE_MAP[tab] || `/${tab}`;
+  const basePath = tab === 'cmsAdmin' ? window.location.pathname : TAB_ROUTE_MAP[tab] || `/${tab}`;
   const urlParams = new URLSearchParams();
 
   if (options?.doctorId) {
@@ -242,14 +243,14 @@ export function syncUrlWithState(
   }
 
   const queryString = urlParams.toString();
-  const targetUrl = tab === 'notFound'
+  const targetUrl = tab === 'notFound' || tab === 'cmsAdmin'
     ? window.location.pathname
     : queryString
     ? `${basePath}?${queryString}`
     : basePath;
 
   const currentPathWithSearch = window.location.pathname + window.location.search;
-  if (tab !== 'notFound' && currentPathWithSearch !== targetUrl) {
+  if (tab !== 'notFound' && tab !== 'cmsAdmin' && currentPathWithSearch !== targetUrl) {
     try {
       if (options?.replace) {
         window.history.replaceState({ tab }, '', targetUrl);

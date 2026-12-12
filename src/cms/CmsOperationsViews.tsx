@@ -106,7 +106,7 @@ function formatCredentialsDirectoryTxt(
     directory.securityNote,
     'To issue a new password or passcode with an immediate downloadable .txt',
     'login slip, use "Reset credential" (Doctors) or "Reset password" (Patients)',
-    'inside /cms/admin.',
+    'inside the Admin Console.',
     '',
     '------------------------------------------------------------------------',
     `1. ADMINISTRATOR ACCOUNT (${directory.admins.length})`,
@@ -1171,6 +1171,10 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
   const [patientNewPwd, setPatientNewPwd] = useState('');
   const [patientPwdReason, setPatientPwdReason] = useState('');
 
+  const [revealedAdminRoute, setRevealedAdminRoute] = useState<string | null>(null);
+  const [adminRouteLockedByEnv, setAdminRouteLockedByEnv] = useState(false);
+  const [customRouteSlug, setCustomRouteSlug] = useState('');
+
   const load = async () => {
     if (section === 'staff') {
       const res = await cmsApi.getStaff();
@@ -1245,6 +1249,37 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
       });
     };
 
+    const handleRevealAdminRoute = async () => {
+      await runWithStepUp('Reveal private dynamic admin URL', async () => {
+        const res = await cmsApi.getAdminRoute();
+        setRevealedAdminRoute(res.adminRoute);
+        setAdminRouteLockedByEnv(res.envLocked);
+        if (typeof window !== 'undefined' && window.location.pathname !== res.adminRoute) {
+          window.history.replaceState({}, '', res.adminRoute);
+        }
+      });
+    };
+
+    const handleRotateAdminRoute = async (mode: 'rotate' | 'custom') => {
+      const label = mode === 'rotate' ? 'Generate new random admin URL' : 'Set custom secret admin URL';
+      await runWithStepUp(label, async () => {
+        const res = await cmsApi.rotateAdminRoute({
+          mode,
+          customSlug: mode === 'custom' ? customRouteSlug.trim() : undefined
+        });
+        setRevealedAdminRoute(res.adminRoute);
+        setCustomRouteSlug('');
+        if (typeof window !== 'undefined') {
+          window.history.replaceState({}, '', res.adminRoute);
+        }
+        showToast(`Dynamic admin URL updated. Bookmark ${res.adminRoute} (Receipt ${res.receiptId}).`);
+      });
+    };
+
+    const activeOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    const currentPathDisplay =
+      revealedAdminRoute || (typeof window !== 'undefined' ? window.location.pathname : '');
+
     return (
       <div className="space-y-5">
         <div>
@@ -1252,7 +1287,7 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
             Administrator &amp; login export
           </h1>
           <p className="text-xs mt-1" style={{ color: 'var(--cms-ink-muted)' }}>
-            Single-administrator console. Download complete login directories for admin, doctors, and patients.
+            Single-administrator console. Manage your dynamic entry URL and export login directories.
           </p>
         </div>
 
@@ -1278,6 +1313,90 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
           </span>
         </div>
 
+        {/* Dynamic Secret Admin URL Controls */}
+        {staff.role === 'owner' && (
+          <div
+            className="rounded-xl border p-5 space-y-4"
+            style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-blue-600" />
+                  <h2 className="text-sm font-semibold">Dynamic Admin Entry URL</h2>
+                </div>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
+                  Public static paths like <span className="font-mono">/cms/admin</span> and <span className="font-mono">/admin</span> return 404 to block scanners. Bookmark your private dynamic URL or rotate it anytime.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleRotateAdminRoute('rotate')}
+                disabled={adminRouteLockedByEnv}
+                className="min-h-[38px] px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Rotate Random URL</span>
+              </button>
+            </div>
+
+            <div
+              className="p-3.5 rounded-lg border flex flex-wrap items-center justify-between gap-3"
+              style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+            >
+              <div className="font-mono text-xs break-all">
+                {revealedAdminRoute ? `${activeOrigin}${currentPathDisplay}` : `${activeOrigin}/••••••••••••`}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleRevealAdminRoute}
+                  className="min-h-[34px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  style={{ borderColor: 'var(--cms-line)' }}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{revealedAdminRoute ? 'Refresh' : 'Reveal'}</span>
+                </button>
+                {revealedAdminRoute && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(`${activeOrigin}${revealedAdminRoute}`);
+                      showToast('Copied private admin URL to clipboard.');
+                    }}
+                    className="min-h-[34px] px-3 rounded-lg border text-xs font-semibold cursor-pointer"
+                    style={{ borderColor: 'var(--cms-line)' }}
+                  >
+                    Copy URL
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!adminRouteLockedByEnv && (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={customRouteSlug}
+                  onChange={(e) => setCustomRouteSlug(e.target.value)}
+                  placeholder="Or set custom secret slug (e.g. aarav-vault-92)"
+                  className="flex-1 min-w-[220px] min-h-[40px] px-3 rounded-lg border text-xs font-mono"
+                  style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleRotateAdminRoute('custom')}
+                  disabled={customRouteSlug.trim().length < 6}
+                  className="min-h-[40px] px-3.5 rounded-lg border text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  style={{ borderColor: 'var(--cms-line)' }}
+                >
+                  Set Custom Path
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Login Details & Credentials Download */}
         {staff.role === 'owner' && (
           <div
@@ -1290,7 +1409,7 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
                 <h2 className="text-sm font-semibold">Download all login details (Admin, Doctors &amp; Patients)</h2>
               </div>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
-                Passwords are stored with one-way scrypt hashes and never saved in plaintext or GitHub. This export includes the Admin User ID, every Doctor ID and NMC number, and every Patient username/email/phone. To issue a new password or passcode and download it in plaintext, reset credentials under Doctors or Patients.
+                Passwords are stored with one-way scrypt hashes and never saved in plaintext or GitHub. This export includes the active Admin URL, Admin User ID, every Doctor ID and NMC number, and every Patient username/email/phone. To issue a new password or passcode and download it in plaintext, reset credentials under Doctors or Patients.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
