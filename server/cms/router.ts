@@ -91,7 +91,7 @@ const bootstrapSchema = z
     userId: z.string().trim().regex(STAFF_IDENTIFIER_REGEX, 'User ID must be 3–64 characters (letters, numbers, _, ., -, @)').max(64).optional(),
     email: z.string().trim().regex(STAFF_IDENTIFIER_REGEX, 'User ID must be 3–64 characters (letters, numbers, _, ., -, @)').max(160).optional(),
     fullName: z.string().trim().min(2).max(120),
-    password: z.string().min(10, 'Owner password must be at least 10 characters').max(128)
+    password: z.string().min(8, 'Password must be at least 8 characters').max(128)
   })
   .refine((v) => Boolean(v.userId || v.email), {
     message: 'User ID is required.'
@@ -334,6 +334,17 @@ export function createCmsRouter(deps: CmsRouterDeps) {
 
   // One-time Owner Bootstrap (permanently locked once an owner exists or env secret is set)
   router.post('/auth/bootstrap', async (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    const lockout = deps.checkLockout('cms:bootstrap', ip);
+    if (lockout.locked) {
+      return res.status(429).json({
+        success: false,
+        code: 'ACCOUNT_TEMPORARILY_LOCKED',
+        error: `Too many failed attempts. Try again in ${lockout.remainingSec}s.`,
+        retryAfterSec: lockout.remainingSec
+      });
+    }
+
     const envAdmin = getEnvAdminCredentials();
     const db = deps.getDb();
     ensureCmsCollections(db);
@@ -341,7 +352,7 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     if (hasOwner) {
       return res.status(403).json({
         success: false,
-        error: 'Owner account is already initialized. Sign in with your User ID and password.'
+        error: 'Access denied.'
       });
     }
 
@@ -349,19 +360,51 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     if (!parsed.success) {
       return res.status(400).json({
         success: false,
-        error: parsed.error.issues[0]?.message || 'Invalid bootstrap details.'
+        error: parsed.error.issues[0]?.message || 'Invalid credentials.'
       });
     }
 
+    const expectedOwnerName = (process.env.CMS_ADMIN_OWNER_NAME || 'Aarav Parajuli')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    const submittedOwnerName = parsed.data.fullName
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+
+    if (!timingSafeTextEqual(submittedOwnerName, expectedOwnerName)) {
+      const attempt = deps.recordLoginFailure('cms:bootstrap', ip);
+      appendCmsAudit(deps, {
+        actorId: 'unverified',
+        actorEmail: (parsed.data.userId || parsed.data.email || 'unknown').trim().toLowerCase(),
+        actorRole: 'system',
+        action: 'CMS_BOOTSTRAP_NAME_REJECTED',
+        target: 'owner_bootstrap',
+        summary: 'Rejected admin verification attempt due to unrecognized administrator name.',
+        severity: 'warning',
+        ip
+      });
+      return res.status(403).json({
+        success: false,
+        error: attempt.locked
+          ? `Too many failed attempts. Try again in ${attempt.remainingSec}s.`
+          : 'Administrator verification failed.'
+      });
+    }
+
+    deps.clearLoginFailure('cms:bootstrap', ip);
+
     const rawIdentifier = (parsed.data.userId || parsed.data.email || '').trim();
     const cleanId = rawIdentifier.toLowerCase();
-    const { fullName, password } = parsed.data;
+    const canonicalName = (process.env.CMS_ADMIN_OWNER_NAME || 'Aarav Parajuli').trim();
+    const { password } = parsed.data;
     const passwordHash = await hashPasswordScrypt(password);
     const nowIso = new Date().toISOString();
     const owner: CmsStaffMember = {
       id: `staff_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
       email: cleanId,
-      fullName,
+      fullName: canonicalName,
       role: 'owner',
       passwordHash,
       status: 'active',
@@ -443,7 +486,7 @@ export function createCmsRouter(deps: CmsRouterDeps) {
         staff = {
           id: 'staff_owner_env',
           email: envAdmin.userId.toLowerCase(),
-          fullName: 'Workspace Owner',
+          fullName: (process.env.CMS_ADMIN_OWNER_NAME || 'Aarav Parajuli').trim(),
           role: 'owner',
           passwordHash: await hashPasswordScrypt(envAdmin.password),
           status: 'active',
