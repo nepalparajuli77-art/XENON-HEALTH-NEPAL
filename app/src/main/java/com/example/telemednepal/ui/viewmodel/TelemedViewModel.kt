@@ -253,7 +253,7 @@ class TelemedViewModel(private val repository: TelemedRepository) : ViewModel() 
             val user = currentUser.value
             val newRx = Prescription(
                 id = "rx_${System.currentTimeMillis()}",
-                patientUsername = "patient_nepal",
+                patientUsername = user?.username ?: "patient",
                 patientName = patientName,
                 doctorId = user?.id ?: "doc_002",
                 doctorName = if (user?.role == "doctor") user.fullName else "Dr. Sita Adhikari",

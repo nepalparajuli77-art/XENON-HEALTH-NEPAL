@@ -7,9 +7,6 @@ export interface CmsStaffMember {
   role: CmsRole;
   passwordHash: string;
   legacySalt?: string;
-  totpEnabled: boolean;
-  totpSecretEncrypted?: string;
-  recoveryCodeHashes?: string[];
   status: 'active' | 'invited' | 'disabled';
   invitedBy?: string;
   createdAt: string;
@@ -31,7 +28,6 @@ export interface CmsSession {
   lastActivityAt: number;
   authAt: number;
   exp: number;
-  mfaVerified: boolean;
 }
 
 export interface CmsDraftItem {

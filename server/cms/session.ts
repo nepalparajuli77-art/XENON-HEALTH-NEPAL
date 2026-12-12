@@ -5,11 +5,9 @@ import { getRuntimeSecret } from '../runtimeSecrets';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 const ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours
-const PREAUTH_TTL_MS = 10 * 60 * 1000; // 10 minutes for step-2 MFA
 
 export const CMS_COOKIE_PROD = '__Host-xh_admin';
 export const CMS_COOKIE_DEV = 'xh_admin';
-const PREAUTH_COOKIE_NAME = 'xh_admin_preauth';
 
 const COOKIE_SIGNING_KEY = getRuntimeSecret('SESSION_SECRET');
 
@@ -17,30 +15,13 @@ export interface CmsRequest extends Request {
   cmsSession?: CmsSession;
 }
 
-interface PendingMfaChallenge {
-  challengeId: string;
-  staffId: string;
-  email: string;
-  ipHash: string;
-  uaHash: string;
-  needsTotpSetup: boolean;
-  pendingTotpSecretEncrypted?: string;
-  exp: number;
-}
-
 const cmsSessions = new Map<string, CmsSession>();
-const pendingChallenges = new Map<string, PendingMfaChallenge>();
 
 setInterval(() => {
   const now = Date.now();
   for (const [sid, s] of cmsSessions.entries()) {
     if (now > s.exp || now - s.lastActivityAt > IDLE_TIMEOUT_MS) {
       cmsSessions.delete(sid);
-    }
-  }
-  for (const [cid, c] of pendingChallenges.entries()) {
-    if (now > c.exp) {
-      pendingChallenges.delete(cid);
     }
   }
 }, 60 * 1000).unref();
@@ -129,51 +110,6 @@ function clearCmsCookie(res: Response, name: string, https: boolean) {
   res.append('Set-Cookie', parts.join('; '));
 }
 
-export function createPreAuthChallenge(
-  req: Request,
-  res: Response,
-  staff: CmsStaffMember,
-  pendingTotpSecretEncrypted?: string
-): PendingMfaChallenge {
-  const challengeId = crypto.randomBytes(24).toString('hex');
-  const challenge: PendingMfaChallenge = {
-    challengeId,
-    staffId: staff.id,
-    email: staff.email,
-    ipHash: hashValue(getClientIp(req)),
-    uaHash: hashValue(String(req.headers['user-agent'] || 'unknown')),
-    needsTotpSetup: !staff.totpEnabled || !staff.totpSecretEncrypted,
-    pendingTotpSecretEncrypted,
-    exp: Date.now() + PREAUTH_TTL_MS
-  };
-  pendingChallenges.set(challengeId, challenge);
-  setCmsCookie(res, PREAUTH_COOKIE_NAME, signCookieValue(challengeId), isHttpsRequest(req), Math.floor(PREAUTH_TTL_MS / 1000));
-  return challenge;
-}
-
-export function getPreAuthChallenge(req: Request): PendingMfaChallenge | null {
-  const cookies = parseCookies(req);
-  const rawId = verifySignedCookieValue(cookies[PREAUTH_COOKIE_NAME]);
-  if (!rawId) return null;
-  const challenge = pendingChallenges.get(rawId);
-  if (!challenge) return null;
-  if (Date.now() > challenge.exp) {
-    pendingChallenges.delete(rawId);
-    return null;
-  }
-  if (challenge.ipHash !== hashValue(getClientIp(req)) || challenge.uaHash !== hashValue(String(req.headers['user-agent'] || 'unknown'))) {
-    return null;
-  }
-  return challenge;
-}
-
-export function clearPreAuthChallenge(req: Request, res: Response) {
-  const cookies = parseCookies(req);
-  const rawId = verifySignedCookieValue(cookies[PREAUTH_COOKIE_NAME]);
-  if (rawId) pendingChallenges.delete(rawId);
-  clearCmsCookie(res, PREAUTH_COOKIE_NAME, isHttpsRequest(req));
-}
-
 export function createCmsSession(req: Request, res: Response, staff: CmsStaffMember, existingSid?: string): CmsSession {
   if (existingSid) {
     cmsSessions.delete(existingSid);
@@ -194,8 +130,7 @@ export function createCmsSession(req: Request, res: Response, staff: CmsStaffMem
     createdAt: now,
     lastActivityAt: now,
     authAt: now,
-    exp: now + ABSOLUTE_TIMEOUT_MS,
-    mfaVerified: true
+    exp: now + ABSOLUTE_TIMEOUT_MS
   };
   cmsSessions.set(sid, session);
   const https = isHttpsRequest(req);
@@ -330,7 +265,7 @@ export function requireFreshAuth(maxAgeSec = 300) {
       return res.status(403).json({
         success: false,
         code: 'STEP_UP',
-        error: 'Recent password + TOTP verification required for this sensitive action.'
+        error: 'Recent password verification required for this sensitive action.'
       });
     }
     return next();
@@ -389,12 +324,10 @@ export function requireCmsCsrfAndOrigin(req: CmsRequest, res: Response, next: Ne
     });
   }
 
-  // Login / bootstrap / TOTP step 2 happen before full CmsSession exists
+  // Login and bootstrap happen before a CmsSession exists
   const csrfExemptAuthPaths = new Set([
     '/auth/bootstrap',
-    '/auth/login',
-    '/auth/totp/setup',
-    '/auth/totp/verify'
+    '/auth/login'
   ]);
   if (csrfExemptAuthPaths.has(req.path)) {
     return next();

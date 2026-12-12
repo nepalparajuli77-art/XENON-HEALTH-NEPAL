@@ -172,17 +172,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Safe fallback display user
   const activeUser = currentUser || {
-    id: 'usr_nepal',
-    username: 'nepal',
+    id: 'guest',
+    username: 'guest',
     role: 'patient' as const,
-    full_name: 'Nepal Parajuli',
-    phone: '+977-9841234567',
-    email: 'nepal.parajuli.77@gmail.com',
+    full_name: 'Guest Patient',
+    phone: '',
+    email: '',
     blood_group: 'O+',
-    age: 28,
-    gender: 'Male',
+    age: 0,
+    gender: 'Other',
     district: 'Kathmandu',
-    emergency_contact: '+977-9841234567',
+    emergency_contact: '',
     allergies: []
   };
 

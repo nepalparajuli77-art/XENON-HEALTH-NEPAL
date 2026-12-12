@@ -632,34 +632,10 @@ export interface DatabaseSchema {
 
 const DB_FILE = path.join(process.cwd(), 'data', 'server-db.json');
 const HOSPITALS_SEED_FILE = path.join(process.cwd(), 'data', 'hospitals-seed.json');
-const ADMIN_AUTH_FILE = path.join(process.cwd(), 'data', 'admin-auth.json');
-
-interface AdminAuthRecord {
-  username: string;
-  password_hash: string;
-  password_salt: string;
-  algorithm?: string;
-  updated_at?: string;
-}
-
-function loadAdminAuthRecord(): AdminAuthRecord | null {
-  try {
-    if (fs.existsSync(ADMIN_AUTH_FILE)) {
-      const raw = fs.readFileSync(ADMIN_AUTH_FILE, 'utf-8');
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.password_hash === 'string' && typeof parsed.password_salt === 'string') {
-        return parsed;
-      }
-    }
-  } catch {}
-  return null;
-}
-
-function ensureDeveloperCredentialsOnUsers(usersList: ServerUser[]): ServerUser[] {
-  const list = Array.isArray(usersList) && usersList.length > 0
+function scrubRetiredAccounts(usersList: ServerUser[]): ServerUser[] {
+  return Array.isArray(usersList)
     ? usersList.map((u) => ({ ...u })).filter((u) => String(u.role) !== 'developer' && u.username !== 'developer')
-    : INITIAL_SERVER_USERS.map((u) => ({ ...u }));
-  return list;
+    : [];
 }
 
 function getSeedHospitals(): any[] {
@@ -758,37 +734,7 @@ function isValidEmailAddress(value: unknown): boolean {
 
 const ADMIN_RECOVERY_EMAIL = (process.env.ADMIN_RECOVERY_EMAIL || '').trim();
 
-const INITIAL_SERVER_USERS: ServerUser[] = [
-  {
-    id: "usr_nepal",
-    username: "nepal",
-    role: "patient",
-    full_name: "Nepal Patient Demo",
-    phone: "+977-9841234567",
-    email: "patient.demo@xenonhealth.org.np",
-    blood_group: "O+",
-    age: 28,
-    gender: "Male",
-    district: "Kathmandu",
-    address: "Baneshwor, Kathmandu",
-    allergies: ["Penicillin"],
-    emergency_contact: "+977-9841234567",
-    created_at: "2026-09-01T08:00:00.000Z"
-  },
-  {
-    id: "usr_002",
-    username: "dr_ramesh",
-    role: "doctor",
-    full_name: "Dr. Ramesh Sharma",
-    phone: "+977-9851023456",
-    email: "ramesh.sharma@norvichospital.com",
-    nmc_number: "NMC-4512",
-    specialty: "Cardiology",
-    hospital: "Norvic International Hospital",
-    degrees: "MBBS, MD (Cardiology)",
-    created_at: "2026-09-01T08:00:00.000Z"
-  }
-];
+const INITIAL_SERVER_USERS: ServerUser[] = [];
 
 function mergeSeedHospitals(existing: any[], seedHospitals: any[]): any[] {
   const base = Array.isArray(existing)
@@ -813,7 +759,7 @@ function loadDatabase(): DatabaseSchema {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw);
       return {
-        users: ensureDeveloperCredentialsOnUsers(parsed.users),
+        users: scrubRetiredAccounts(parsed.users),
         doctors: Array.isArray(parsed.doctors) ? parsed.doctors : [],
         hospitals: mergeSeedHospitals(parsed.hospitals, seedHospitals),
         vitals: parsed.vitals && typeof parsed.vitals === 'object' ? parsed.vitals : {},
@@ -849,7 +795,7 @@ function loadDatabase(): DatabaseSchema {
     console.warn('Could not read existing server database, initializing default schema', err);
   }
   return {
-    users: ensureDeveloperCredentialsOnUsers(INITIAL_SERVER_USERS),
+    users: scrubRetiredAccounts(INITIAL_SERVER_USERS),
     doctors: [],
     hospitals: seedHospitals,
     vitals: {},
@@ -1396,8 +1342,8 @@ async function verifyFirebaseGoogleIdToken(idToken: string): Promise<{
 // (Admin CMS routes live exclusively under /api/cms/*)
 // ----------------------------------------------------------------------------
 
-// Return 404 for retired /developer paths before SPA fallback
-app.all(['/developer', '/developer/*'], (_req, res) => {
+// Return 404 for retired /developer paths and private attachment folders before SPA fallback
+app.all(['/developer', '/developer/*', '/assets/aistudio', '/assets/aistudio/*'], (_req, res) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
   return res.status(404).type('text/plain').send('Not Found');
 });
@@ -3312,7 +3258,6 @@ app.use(
     checkLockout: checkBruteForceLockout,
     recordLoginFailure: recordFailedLogin,
     clearLoginFailure: clearFailedLogin,
-    loadLegacyAdminAuth: loadAdminAuthRecord,
     getAdminRecoveryEmail: () => ADMIN_RECOVERY_EMAIL
   })
 );

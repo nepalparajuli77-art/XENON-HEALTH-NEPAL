@@ -290,7 +290,7 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                     : 'bg-blue-100 text-blue-800 dark:bg-blue-950/80 dark:text-blue-300 border-blue-200 dark:border-blue-800'
                 }`}>
                   {portalMode === 'patient-booking'
-                    ? `Patient: ${currentUser?.full_name || 'Nepal Parajuli'}`
+                    ? `Patient: ${currentUser?.full_name || 'Guest Patient'}`
                     : 'Doctor Staff Only'}
                 </span>
               </div>
@@ -687,10 +687,10 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                       <span>Administrator PIN Reset</span>
                     </div>
                     <p className="text-[11px] text-blue-800/90 dark:text-blue-300/80 mt-1 leading-relaxed">
-                      For practitioner security, PIN resets are issued exclusively by an authenticated System Administrator in the Admin Console. Contact:
+                      For practitioner security, PIN resets are issued exclusively by an authenticated System Administrator in the Admin Console.
                     </p>
                     <div className="mt-1.5 font-mono font-bold text-xs text-blue-950 dark:text-white bg-white/80 dark:bg-slate-900 px-2 py-1 rounded border border-blue-200 dark:border-blue-800">
-                      nepal.parajuli.77@gmail.com
+                      /cms/admin
                     </div>
                   </div>
 
@@ -844,7 +844,7 @@ export const DoctorPortalView: React.FC<DoctorPortalViewProps> = ({
                   className="mt-4 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs cursor-pointer inline-flex items-center gap-1.5 transition-colors min-h-[42px]"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Simulate Patient Booking (Nepal Parajuli)</span>
+                  <span>Book Sample Patient Consultation</span>
                 </button>
               )}
             </div>

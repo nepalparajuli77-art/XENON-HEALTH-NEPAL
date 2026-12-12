@@ -1,13 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
-import {
-  Check,
-  Copy,
-  KeyRound,
-  Lock,
-  ShieldAlert,
-  ShieldCheck
-} from 'lucide-react';
+import { Lock, ShieldCheck } from 'lucide-react';
 import { cmsApi, type CmsSessionSnapshot } from './cmsApi';
 
 interface CmsSignInProps {
@@ -18,7 +10,7 @@ interface CmsSignInProps {
   onExitToPublic: () => void;
 }
 
-type AuthStep = 'credentials' | 'bootstrap' | 'totp' | 'recovery_backup';
+type AuthStep = 'credentials' | 'bootstrap';
 
 export const CmsSignIn: React.FC<CmsSignInProps> = ({
   needsOwnerBootstrap,
@@ -28,46 +20,16 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
   onExitToPublic
 }) => {
   const [step, setStep] = useState<AuthStep>(needsOwnerBootstrap ? 'bootstrap' : 'credentials');
-  const [email, setEmail] = useState('');
+  const [userId, setUserId] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-
-  const [needsTotpSetup, setNeedsTotpSetup] = useState(false);
-  const [verifiedEmail, setVerifiedEmail] = useState('');
-  const [otpauthUrl, setOtpauthUrl] = useState('');
-  const [manualSecret, setManualSecret] = useState('');
-  const [qrDataUrl, setQrDataUrl] = useState('');
-  const [totpCode, setTotpCode] = useState('');
-  const [useRecoveryMode, setUseRecoveryMode] = useState(false);
-
-  const [pendingSession, setPendingSession] = useState<CmsSessionSnapshot | null>(null);
-  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
-  const [copiedRecovery, setCopiedRecovery] = useState(false);
-  const [copiedSecret, setCopiedSecret] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setStep((prev) => {
-      if (prev === 'totp' || prev === 'recovery_backup') return prev;
-      return needsOwnerBootstrap ? 'bootstrap' : 'credentials';
-    });
+    setStep(needsOwnerBootstrap ? 'bootstrap' : 'credentials');
   }, [needsOwnerBootstrap]);
-
-  useEffect(() => {
-    if (!otpauthUrl) {
-      setQrDataUrl('');
-      return;
-    }
-    QRCode.toDataURL(otpauthUrl, {
-      width: 200,
-      margin: 1,
-      color: { dark: '#0F172A', light: '#FFFFFF' }
-    })
-      .then((url) => setQrDataUrl(url))
-      .catch(() => setQrDataUrl(''));
-  }, [otpauthUrl]);
 
   const isProdHost =
     typeof window !== 'undefined' &&
@@ -77,7 +39,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
   const handleBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const cleanId = email.trim();
+    const cleanId = userId.trim();
     if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,63}$/.test(cleanId) || fullName.trim().length < 2) {
       setError('Enter your full name and a User ID (3–64 characters).');
       return;
@@ -92,18 +54,14 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
     }
     setBusy(true);
     try {
-      const res = await cmsApi.bootstrapOwner({
+      const snapshot = await cmsApi.bootstrapOwner({
         email: cleanId,
         fullName: fullName.trim(),
         password
       });
       setPassword('');
       setConfirmPassword('');
-      setNeedsTotpSetup(true);
-      setVerifiedEmail(cleanId.toLowerCase());
-      setOtpauthUrl(res.otpauthUrl);
-      setManualSecret(res.manualSecret);
-      setStep('totp');
+      onAuthenticated(snapshot);
     } catch (err: any) {
       setError(err?.message || 'Unable to initialize owner account.');
     } finally {
@@ -114,21 +72,15 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!email.trim() || !password) {
+    if (!userId.trim() || !password) {
       setError('Enter your User ID and password.');
       return;
     }
     setBusy(true);
     try {
-      const res = await cmsApi.login(email.trim(), password);
+      const snapshot = await cmsApi.login(userId.trim(), password);
       setPassword('');
-      setNeedsTotpSetup(Boolean(res.needsTotpSetup));
-      setVerifiedEmail(res.staffEmail || email.trim().toLowerCase());
-      setOtpauthUrl(res.otpauthUrl || '');
-      setManualSecret(res.manualSecret || '');
-      setTotpCode('');
-      setUseRecoveryMode(false);
-      setStep('totp');
+      onAuthenticated(snapshot);
     } catch (err: any) {
       setError(err?.message || 'Invalid credentials.');
     } finally {
@@ -136,69 +88,20 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
     }
   };
 
-  const handleTotpVerify = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    const clean = totpCode.trim();
-    if (clean.length < 6) {
-      setError(useRecoveryMode ? 'Enter an 8-character recovery code.' : 'Enter the 6-digit authenticator code.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await cmsApi.verifyTotp(clean);
-      const snapshot: CmsSessionSnapshot = {
-        staff: res.staff,
-        csrfToken: res.csrfToken,
-        authAt: res.authAt,
-        expiresAt: res.expiresAt,
-        idleTimeoutMs: res.idleTimeoutMs,
-        stepUpFreshUntil: res.stepUpFreshUntil,
-        recoveryCodesRemaining: res.recoveryCodesRemaining
-      };
-      if (Array.isArray(res.recoveryCodes) && res.recoveryCodes.length > 0) {
-        setPendingSession(snapshot);
-        setRecoveryCodes(res.recoveryCodes);
-        setStep('recovery_backup');
-      } else {
-        onAuthenticated(snapshot);
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Verification failed.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCopyRecoveryCodes = async () => {
-    try {
-      await navigator.clipboard.writeText(recoveryCodes.join('\n'));
-      setCopiedRecovery(true);
-      setTimeout(() => setCopiedRecovery(false), 2000);
-    } catch {}
-  };
-
-  const handleCopySecret = async () => {
-    if (!manualSecret) return;
-    try {
-      await navigator.clipboard.writeText(manualSecret);
-      setCopiedSecret(true);
-      setTimeout(() => setCopiedSecret(false), 2000);
-    } catch {}
-  };
-
   return (
     <div
       className="min-h-screen flex flex-col"
       style={{ backgroundColor: 'var(--cms-canvas)', color: 'var(--cms-ink)' }}
     >
-      {/* 4px Environment strip */}
       <div
         className={`h-1 w-full ${isProdHost ? 'bg-red-600' : 'bg-slate-500'}`}
         aria-hidden="true"
       />
 
-      <div className="px-6 py-4 flex items-center justify-between border-b" style={{ borderColor: 'var(--cms-line)', backgroundColor: 'var(--cms-surface)' }}>
+      <div
+        className="px-6 py-4 flex items-center justify-between border-b"
+        style={{ borderColor: 'var(--cms-line)', backgroundColor: 'var(--cms-surface)' }}
+      >
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm">
             X
@@ -208,7 +111,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
               XENON HEALTH Admin
             </div>
             <div className="text-[11px] font-mono" style={{ color: 'var(--cms-ink-muted)' }}>
-              {isProdHost ? 'Production · Staff MFA Gate' : 'Local Workspace · Staff MFA Gate'}
+              {isProdHost ? 'Production · Admin Console' : 'Local Workspace · Admin Console'}
             </div>
           </div>
         </div>
@@ -253,7 +156,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   Initialize owner account
                 </h1>
                 <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
-                  Claim the workspace owner account with a User ID and password. You will enroll an authenticator app next.
+                  Claim the workspace owner account with a User ID and password stored securely on the server.
                 </p>
               </div>
 
@@ -280,8 +183,8 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   type="text"
                   required
                   autoComplete="username"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  value={userId}
+                  onChange={(e) => setUserId(e.target.value)}
                   placeholder="Choose a User ID"
                   className="w-full min-h-[42px] px-3 rounded-lg border text-base focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
                   style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
@@ -332,7 +235,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                 className="w-full min-h-[44px] rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>{busy ? 'Creating owner...' : 'Continue to 2FA enrollment'}</span>
+                <span>{busy ? 'Creating owner...' : 'Create owner account'}</span>
               </button>
             </form>
           )}
@@ -344,7 +247,7 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   Staff sign-in
                 </h1>
                 <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
-                  Authorized accounts only. Two-factor authentication is required on every sign-in.
+                  Authorized accounts only. Sign in with your server-verified User ID and password.
                 </p>
               </div>
 
@@ -356,8 +259,8 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                   type="text"
                   autoFocus
                   autoComplete="username"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  value={userId}
+                  onChange={(e) => setUserId(e.target.value)}
                   placeholder="Enter User ID"
                   className="w-full min-h-[42px] px-3 rounded-lg border text-base focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
                   style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
@@ -398,154 +301,6 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
                 Sessions expire after 15 minutes of inactivity and are recorded in the append-only audit log.
               </p>
             </form>
-          )}
-
-          {step === 'totp' && (
-            <form onSubmit={handleTotpVerify} className="space-y-4">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight" style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
-                  {needsTotpSetup ? 'Set up authenticator app' : 'Enter your verification code'}
-                </h1>
-                <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
-                  {needsTotpSetup
-                    ? 'Scan the QR code in Google Authenticator, 1Password, or Bitwarden, then type the 6-digit code.'
-                    : useRecoveryMode
-                    ? 'Enter one of your single-use 8-character recovery codes.'
-                    : 'Open your authenticator app and type the 6-digit code.'}
-                </p>
-              </div>
-
-              {needsTotpSetup && (
-                <div
-                  className="p-4 rounded-xl border space-y-3"
-                  style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-                >
-                  {verifiedEmail && (
-                    <div className="text-xs text-center" style={{ color: 'var(--cms-ink-muted)' }}>
-                      Account ID: <span className="font-mono font-semibold" style={{ color: 'var(--cms-ink)' }}>{verifiedEmail}</span>
-                    </div>
-                  )}
-                  {qrDataUrl && (
-                    <div className="flex justify-center">
-                      <img
-                        src={qrDataUrl}
-                        alt="Authenticator QR code"
-                        className="w-44 h-44 rounded-lg border bg-white p-2"
-                      />
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono break-all select-all">{manualSecret}</span>
-                    <button
-                      type="button"
-                      onClick={handleCopySecret}
-                      className="min-h-[36px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                      style={{ borderColor: 'var(--cms-line)', backgroundColor: 'var(--cms-surface)' }}
-                    >
-                      {copiedSecret ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedSecret ? 'Copied' : 'Copy key'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--cms-ink-muted)' }}>
-                  {useRecoveryMode ? 'Recovery code' : '6-digit code'}
-                </label>
-                <input
-                  type="text"
-                  autoFocus
-                  autoComplete="one-time-code"
-                  inputMode={useRecoveryMode ? 'text' : 'numeric'}
-                  maxLength={useRecoveryMode ? 12 : 6}
-                  value={totpCode}
-                  onChange={(e) =>
-                    setTotpCode(
-                      useRecoveryMode
-                        ? e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '')
-                        : e.target.value.replace(/[^0-9]/g, '')
-                    )
-                  }
-                  placeholder={useRecoveryMode ? 'ABCD1234' : '000000'}
-                  className="w-full min-h-[46px] px-4 rounded-lg border font-mono text-xl tracking-[0.3em] text-center focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
-                  style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-                />
-              </div>
-
-              {error && (
-                <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 text-xs font-medium text-red-700 dark:text-red-300">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full min-h-[44px] rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
-              >
-                <KeyRound className="w-4 h-4" />
-                <span>{busy ? 'Verifying...' : 'Verify and sign in'}</span>
-              </button>
-
-              {!needsTotpSetup && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUseRecoveryMode((prev) => !prev);
-                    setTotpCode('');
-                    setError('');
-                  }}
-                  className="w-full min-h-[40px] text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  {useRecoveryMode ? 'Use 6-digit authenticator code instead' : 'Use a recovery code instead'}
-                </button>
-              )}
-            </form>
-          )}
-
-          {step === 'recovery_backup' && pendingSession && (
-            <div className="space-y-4">
-              <div className="flex items-start gap-3">
-                <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <h1 className="text-lg font-bold">Save your recovery codes</h1>
-                  <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
-                    These single-use codes are shown once. Store them offline in a safe place before continuing.
-                  </p>
-                </div>
-              </div>
-
-              <div
-                className="grid grid-cols-2 gap-2 p-3 rounded-xl border font-mono text-sm"
-                style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-              >
-                {recoveryCodes.map((c) => (
-                  <div key={c} className="px-2 py-1 rounded bg-white/60 dark:bg-slate-900/60 text-center">
-                    {c}
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyRecoveryCodes}
-                  className="flex-1 min-h-[40px] rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{ borderColor: 'var(--cms-line)' }}
-                >
-                  {copiedRecovery ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedRecovery ? 'Copied codes' : 'Copy all codes'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAuthenticated(pendingSession)}
-                  className="flex-1 min-h-[40px] rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-                >
-                  I saved these codes
-                </button>
-              </div>
-            </div>
           )}
         </div>
       </main>

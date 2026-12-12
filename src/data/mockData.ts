@@ -2,21 +2,7 @@ import { Doctor, Hospital, Appointment, Prescription, EmergencyContact, User, La
 import { NEPAL_77_DISTRICT_HOSPITALS, NEPAL_77_DISTRICTS, NEPAL_DISTRICT_NAMES } from './nepal77Hospitals';
 export { NEPAL_77_DISTRICT_HOSPITALS, NEPAL_77_DISTRICTS, NEPAL_DISTRICT_NAMES };
 
-export const INITIAL_USERS: User[] = [
-  {
-    id: "usr_nepal",
-    username: "nepal",
-    role: "patient",
-    full_name: "Nepal Parajuli",
-    phone: "+977-9841234567",
-    email: "nepal.parajuli.77@gmail.com",
-    district: "Kathmandu",
-    blood_group: "O+",
-    age: 28,
-    gender: "Male",
-    emergency_contact: "+977-9841234567"
-  }
-];
+export const INITIAL_USERS: User[] = [];
 
 export const INITIAL_DOCTORS: Doctor[] = [
   {
@@ -832,71 +818,9 @@ export const NEPAL_MEDEVAC_BASES: MedevacBase[] = [
   }
 ];
 
-export const INITIAL_APPOINTMENTS: Appointment[] = [
-  {
-    id: "apt_001",
-    patient_username: "nepal",
-    patient_name: "Nepal Parajuli",
-    doctor_id: "doc_001",
-    doctor_name: "Dr. Bhagwan Koirala",
-    specialty: "Cardiothoracic Surgery & Cardiology",
-    hospital: "Shahid Gangalal National Heart Centre",
-    date: "2026-09-28",
-    time: "10:30 AM",
-    type: "Video Consultation",
-    status: "Confirmed",
-    symptoms: "Routine cardiac follow-up and SpO2 altitude stability check",
-    fee_npr: 1500,
-    meeting_link: "https://meet.xenonhealth.org.np/room-doc-001"
-  },
-  {
-    id: "apt_002",
-    patient_username: "nepal",
-    patient_name: "Nepal Parajuli",
-    doctor_id: "doc_004",
-    doctor_name: "Dr. Om Murti Anil",
-    specialty: "Senior Cardiologist & Heart Health Advocate",
-    hospital: "National Cardiac Centre",
-    date: "2026-09-30",
-    time: "02:00 PM",
-    type: "Video Consultation",
-    status: "Confirmed",
-    symptoms: "Blood pressure evaluation and lifestyle guidance",
-    fee_npr: 1200,
-    meeting_link: "https://meet.xenonhealth.org.np/room-doc-004"
-  }
-];
+export const INITIAL_APPOINTMENTS: Appointment[] = [];
 
-export const INITIAL_PRESCRIPTIONS: Prescription[] = [
-  {
-    id: "rx_001",
-    appointment_id: "apt_prev_01",
-    patient_username: "nepal",
-    patient_name: "Nepal Parajuli",
-    doctor_id: "doc_004",
-    doctor_name: "Dr. Om Murti Anil",
-    specialty: "Senior Consultant Cardiologist",
-    date: "2026-09-22",
-    diagnosis: "Routine Cardiology Review & Optimal BP Maintenance",
-    vitals: {
-      bp: "120/80 mmHg",
-      pulse: "74 bpm",
-      weight_kg: 68,
-      sp_o2: "99%"
-    },
-    medicines: [
-      {
-        name: "Cap. Vitamin C + Zinc",
-        dosage: "500 mg",
-        frequency: "1-0-0 (Morning - After Breakfast)",
-        duration: "30 Days",
-        instructions: "Take once daily with water to support immunity."
-      }
-    ],
-    lifestyle_advice: "Maintain 3-4 liters daily water intake in high altitudes. 20-min daily brisk walks.",
-    follow_up_date: "2026-10-22"
-  }
-];
+export const INITIAL_PRESCRIPTIONS: Prescription[] = [];
 
 export const INITIAL_FAMILY_MEMBERS: FamilyMember[] = [];
 

@@ -92,7 +92,7 @@ export const HealthAppSyncHub: React.FC<HealthAppSyncHubProps> = ({
   onUpdateUserVitals,
   onVitalsSynced,
 }) => {
-  const userId = currentUser?.id || 'usr_nepal';
+  const userId = currentUser?.id || 'guest';
 
   const [logs, setLogs] = useState<VitalLogPoint[]>(() => {
     if (canPersistClientPhi()) {

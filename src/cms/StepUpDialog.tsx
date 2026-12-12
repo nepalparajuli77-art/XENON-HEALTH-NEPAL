@@ -16,7 +16,6 @@ export const StepUpDialog: React.FC<StepUpDialogProps> = ({
   onSuccess
 }) => {
   const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -36,18 +35,17 @@ export const StepUpDialog: React.FC<StepUpDialogProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!password || code.trim().length < 6) {
-      setError('Enter your password and 6-digit authenticator code.');
+    if (!password) {
+      setError('Enter your staff password.');
       return;
     }
     setBusy(true);
     try {
-      await cmsApi.stepUp(password, code.trim());
+      await cmsApi.stepUp(password);
       setPassword('');
-      setCode('');
       await onSuccess();
     } catch (err: any) {
-      setError(err?.message || 'Step-up verification failed.');
+      setError(err?.message || 'Verification failed.');
     } finally {
       setBusy(false);
     }
@@ -75,10 +73,10 @@ export const StepUpDialog: React.FC<StepUpDialogProps> = ({
             </div>
             <div>
               <h2 id="stepup-title" className="text-base font-semibold">
-                Confirm your identity
+                Confirm your password
               </h2>
               <p className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>
-                Step-up verification required for: {actionLabel}
+                Re-authentication required for: {actionLabel}
               </p>
             </div>
           </div>
@@ -106,27 +104,6 @@ export const StepUpDialog: React.FC<StepUpDialogProps> = ({
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter password"
               className="w-full min-h-[42px] px-3 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
-              style={{
-                backgroundColor: 'var(--cms-raised)',
-                borderColor: 'var(--cms-line)',
-                color: 'var(--cms-ink)'
-              }}
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--cms-ink-muted)' }}>
-              Authenticator 6-digit code
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={8}
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ''))}
-              placeholder="000000"
-              className="w-full min-h-[42px] px-3 rounded-lg border font-mono text-base tracking-[0.25em] focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
               style={{
                 backgroundColor: 'var(--cms-raised)',
                 borderColor: 'var(--cms-line)',

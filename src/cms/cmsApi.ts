@@ -13,7 +13,6 @@ export interface CmsStaffPublic {
   email: string;
   fullName: string;
   role: CmsRole;
-  totpEnabled: boolean;
   status: 'active' | 'disabled';
   createdAt: string;
   updatedAt: string;
@@ -27,7 +26,6 @@ export interface CmsSessionSnapshot {
   expiresAt: number;
   idleTimeoutMs: number;
   stepUpFreshUntil: number;
-  recoveryCodesRemaining: number;
 }
 
 export interface CmsDraftItem {
@@ -170,7 +168,7 @@ class CmsApiClient {
   }
 
   getAuthStatus() {
-    return this.request<{ success: boolean; needsOwnerBootstrap: boolean; mfaRequired: boolean }>('/auth/status');
+    return this.request<{ success: boolean; needsOwnerBootstrap: boolean }>('/auth/status');
   }
 
   getSession() {
@@ -178,49 +176,20 @@ class CmsApiClient {
   }
 
   bootstrapOwner(payload: { email: string; fullName: string; password: string }) {
-    return this.request<{
-      success: boolean;
-      step: 'totp_setup';
-      needsTotpSetup: boolean;
-      otpauthUrl: string;
-      manualSecret: string;
-    }>('/auth/bootstrap', {
+    return this.request<{ success: boolean } & CmsSessionSnapshot>('/auth/bootstrap', {
       method: 'POST',
       body: JSON.stringify(payload)
     });
   }
 
   login(email: string, password: string) {
-    return this.request<{
-      success: boolean;
-      step: 'totp_setup' | 'totp_verify';
-      needsTotpSetup: boolean;
-      staffEmail?: string;
-      otpauthUrl?: string;
-      manualSecret?: string;
-    }>('/auth/login', {
+    return this.request<{ success: boolean } & CmsSessionSnapshot>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password })
     });
   }
 
-  setupTotp() {
-    return this.request<{ success: boolean; otpauthUrl: string; manualSecret: string }>('/auth/totp/setup', {
-      method: 'POST',
-      body: JSON.stringify({})
-    });
-  }
-
-  verifyTotp(code: string) {
-    return this.request<
-      { success: boolean; recoveryCodes?: string[] } & CmsSessionSnapshot
-    >('/auth/totp/verify', {
-      method: 'POST',
-      body: JSON.stringify({ code })
-    });
-  }
-
-  stepUp(password: string, code: string) {
+  stepUp(password: string) {
     return this.request<{
       success: boolean;
       csrfToken: string;
@@ -228,7 +197,7 @@ class CmsApiClient {
       stepUpFreshUntil: number;
     }>('/auth/step-up', {
       method: 'POST',
-      body: JSON.stringify({ password, code })
+      body: JSON.stringify({ password })
     });
   }
 

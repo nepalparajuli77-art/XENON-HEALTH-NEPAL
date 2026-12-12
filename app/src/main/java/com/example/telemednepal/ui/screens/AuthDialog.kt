@@ -107,7 +107,7 @@ fun AuthDialog(viewModel: TelemedViewModel) {
                 OutlinedTextField(
                     value = usernameOrEmail,
                     onValueChange = { usernameOrEmail = it },
-                    label = { Text(if (mode == "login") "Username or Email (e.g. admin or patient_nepal)" else "Username") },
+                    label = { Text(if (mode == "login") "Username or Email" else "Username") },
                     modifier = Modifier.fillMaxWidth().testTag("auth_username"),
                     shape = RoundedCornerShape(8.dp),
                     singleLine = true
@@ -170,7 +170,9 @@ fun AuthDialog(viewModel: TelemedViewModel) {
                         onClick = {
                             when (mode) {
                                 "login" -> {
-                                    viewModel.login(usernameOrEmail.ifBlank { "patient_nepal" }, password)
+                                    if (usernameOrEmail.isNotBlank()) {
+                                        viewModel.login(usernameOrEmail.trim(), password)
+                                    }
                                 }
                                 "register-patient" -> {
                                     val newUser = User(

@@ -5,11 +5,8 @@ import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   createCmsSession,
-  createPreAuthChallenge,
-  clearPreAuthChallenge,
   destroyCmsSession,
   getClientIp,
-  getPreAuthChallenge,
   listActiveCmsSessions,
   readCmsSessionFromRequest,
   requireCmsCsrfAndOrigin,
@@ -23,12 +20,6 @@ import {
   type CmsRequest
 } from './session';
 import { hashPasswordScrypt, verifyStoredPassword } from './password';
-import {
-  consumeRecoveryCode,
-  generateRecoveryCodes,
-  generateTotpSetup,
-  verifyTotpCode
-} from './totp';
 import type {
   CmsAuditEntry,
   CmsDraftItem,
@@ -64,7 +55,6 @@ export interface CmsRouterDeps {
   checkLockout: (identifier: string, ip: string) => { locked: boolean; remainingSec: number; reason?: string };
   recordLoginFailure: (identifier: string, ip: string) => { attemptsLeft: number; locked: boolean; remainingSec: number };
   clearLoginFailure: (identifier: string, ip: string) => void;
-  loadLegacyAdminAuth: () => { password_hash: string; password_salt: string; updated_at?: string } | null;
   getAdminRecoveryEmail: () => string;
 }
 
@@ -107,13 +97,8 @@ const bootstrapSchema = z
     message: 'User ID is required.'
   });
 
-const totpVerifySchema = z.object({
-  code: z.string().trim().min(6).max(32)
-});
-
 const stepUpSchema = z.object({
-  password: z.string().min(1).max(128),
-  code: z.string().trim().min(6).max(32)
+  password: z.string().min(1).max(128)
 });
 
 const changePasswordSchema = z.object({
@@ -211,38 +196,6 @@ function ensureCmsCollections(db: any) {
   if (!Array.isArray(db.cmsBreakGlass)) db.cmsBreakGlass = [];
 }
 
-function bootstrapLegacyOwnerIfNeeded(deps: CmsRouterDeps) {
-  const db = deps.getDb();
-  ensureCmsCollections(db);
-  if (db.cmsStaff.length > 0) return;
-
-  const legacy = deps.loadLegacyAdminAuth();
-  const legacyDevUser = Array.isArray(db.users)
-    ? db.users.find((u: any) => u.username === 'developer' || u.role === 'developer')
-    : null;
-  const legacyHash = legacy?.password_hash || legacyDevUser?.password_hash;
-  const legacySalt = legacy?.password_salt || legacyDevUser?.password_salt;
-
-  if (legacyHash && legacySalt) {
-    const recoveryEmail = deps.getAdminRecoveryEmail();
-    const ownerEmail = (recoveryEmail || legacyDevUser?.email || 'owner@xenonhealth.org.np').toLowerCase();
-    const owner: CmsStaffMember = {
-      id: 'staff_owner_1',
-      email: ownerEmail,
-      fullName: 'Workspace Owner',
-      role: 'owner',
-      passwordHash: legacyHash,
-      legacySalt,
-      totpEnabled: false,
-      status: 'active',
-      createdAt: new Date().toISOString(),
-      updatedAt: legacy?.updated_at || new Date().toISOString()
-    };
-    db.cmsStaff.push(owner);
-    deps.saveDb(db);
-  }
-}
-
 function isSafetyCriticalResource(resourceType: CmsDraftItem['resourceType'], payload: any, explicitFlag?: boolean): boolean {
   if (resourceType === 'emergency' || resourceType === 'banner' || resourceType === 'hero' || resourceType === 'hospital' || resourceType === 'doctor_credential') {
     return true;
@@ -314,7 +267,6 @@ function sanitizeStaffPublic(s: CmsStaffMember) {
     email: s.email,
     fullName: s.fullName,
     role: s.role,
-    totpEnabled: Boolean(s.totpEnabled),
     status: s.status,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
@@ -370,21 +322,18 @@ export function createCmsRouter(deps: CmsRouterDeps) {
 
   // Auth status (minimum metadata only — never exposes User IDs or secrets)
   router.get('/auth/status', (_req, res) => {
-    bootstrapLegacyOwnerIfNeeded(deps);
     const envAdmin = getEnvAdminCredentials();
     const db = deps.getDb();
     ensureCmsCollections(db);
     const activeOwners = db.cmsStaff.filter((s: CmsStaffMember) => s.role === 'owner' && s.status === 'active');
     return res.json({
       success: true,
-      needsOwnerBootstrap: !envAdmin && activeOwners.length === 0,
-      mfaRequired: true
+      needsOwnerBootstrap: !envAdmin && activeOwners.length === 0
     });
   });
 
   // One-time Owner Bootstrap (permanently locked once an owner exists or env secret is set)
   router.post('/auth/bootstrap', async (req: Request, res: Response) => {
-    bootstrapLegacyOwnerIfNeeded(deps);
     const envAdmin = getEnvAdminCredentials();
     const db = deps.getDb();
     ensureCmsCollections(db);
@@ -392,7 +341,7 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     if (hasOwner) {
       return res.status(403).json({
         success: false,
-        error: 'Owner account is already initialized. Sign in with your User ID, password, and 2FA code.'
+        error: 'Owner account is already initialized. Sign in with your User ID and password.'
       });
     }
 
@@ -408,29 +357,29 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     const cleanId = rawIdentifier.toLowerCase();
     const { fullName, password } = parsed.data;
     const passwordHash = await hashPasswordScrypt(password);
-    const totp = generateTotpSetup(cleanId);
+    const nowIso = new Date().toISOString();
     const owner: CmsStaffMember = {
       id: `staff_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
       email: cleanId,
       fullName,
       role: 'owner',
       passwordHash,
-      totpEnabled: false,
       status: 'active',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      lastLoginAt: nowIso
     };
     db.cmsStaff.push(owner);
     deps.saveDb(db);
 
-    createPreAuthChallenge(req, res, owner, totp.encryptedSecret);
+    const session = createCmsSession(req, res, owner);
     appendCmsAudit(deps, {
       actorId: owner.id,
       actorEmail: owner.email,
       actorRole: 'owner',
       action: 'CMS_OWNER_BOOTSTRAPPED',
       target: owner.email,
-      summary: 'Initial workspace owner registered; awaiting TOTP 2FA activation.',
+      summary: 'Initial workspace owner registered and CMS admin session started.',
       severity: 'warning',
       ip: getClientIp(req),
       withReceipt: true
@@ -438,17 +387,17 @@ export function createCmsRouter(deps: CmsRouterDeps) {
 
     return res.json({
       success: true,
-      step: 'totp_setup',
-      needsTotpSetup: true,
-      staffEmail: owner.email,
-      otpauthUrl: totp.otpauthUrl,
-      manualSecret: totp.secret
+      staff: sanitizeStaffPublic(owner),
+      csrfToken: session.csrfToken,
+      authAt: session.authAt,
+      expiresAt: session.exp,
+      idleTimeoutMs: CMS_IDLE_TIMEOUT_MS,
+      stepUpFreshUntil: session.authAt + 300 * 1000
     });
   });
 
-  // Step 1: User ID + Password Verification (Always requires Step 2 TOTP)
+  // Server-side User ID + Password Verification
   router.post('/auth/login', async (req: Request, res: Response) => {
-    bootstrapLegacyOwnerIfNeeded(deps);
     const ip = getClientIp(req);
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -485,10 +434,11 @@ export function createCmsRouter(deps: CmsRouterDeps) {
 
       deps.clearLoginFailure(`cms:${cleanIdentifier}`, ip);
 
-      let staff: CmsStaffMember | undefined = db.cmsStaff.find(
-        (s: CmsStaffMember) => s.email.toLowerCase() === cleanIdentifier && s.status === 'active'
-      ) || db.cmsStaff.find((s: CmsStaffMember) => s.role === 'owner' && s.status === 'active');
+      let staff: CmsStaffMember | undefined =
+        db.cmsStaff.find((s: CmsStaffMember) => s.email.toLowerCase() === cleanIdentifier && s.status === 'active') ||
+        db.cmsStaff.find((s: CmsStaffMember) => s.role === 'owner' && s.status === 'active');
 
+      const nowIso = new Date().toISOString();
       if (!staff) {
         staff = {
           id: 'staff_owner_env',
@@ -496,54 +446,45 @@ export function createCmsRouter(deps: CmsRouterDeps) {
           fullName: 'Workspace Owner',
           role: 'owner',
           passwordHash: await hashPasswordScrypt(envAdmin.password),
-          totpEnabled: false,
           status: 'active',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          lastLoginAt: nowIso
         };
         db.cmsStaff.push(staff);
-        deps.saveDb(db);
-      } else if (staff.email.toLowerCase() !== cleanIdentifier) {
+      } else {
         staff.email = envAdmin.userId.toLowerCase();
-        staff.updatedAt = new Date().toISOString();
-        deps.saveDb(db);
+        staff.lastLoginAt = nowIso;
+        staff.updatedAt = nowIso;
       }
+      deps.saveDb(db);
 
-      if (!staff.totpEnabled || !staff.totpSecretEncrypted) {
-        const totp = generateTotpSetup(staff.email);
-        createPreAuthChallenge(req, res, staff, totp.encryptedSecret);
-        return res.json({
-          success: true,
-          step: 'totp_setup',
-          needsTotpSetup: true,
-          staffEmail: staff.email,
-          otpauthUrl: totp.otpauthUrl,
-          manualSecret: totp.secret
-        });
-      }
+      const session = createCmsSession(req, res, staff);
+      appendCmsAudit(deps, {
+        actorId: staff.id,
+        actorEmail: staff.email,
+        actorRole: staff.role,
+        action: 'CMS_LOGIN_VERIFIED',
+        target: staff.email,
+        summary: 'Verified User ID and password on server; CMS admin session started.',
+        severity: 'info',
+        ip
+      });
 
-      createPreAuthChallenge(req, res, staff);
       return res.json({
         success: true,
-        step: 'totp_verify',
-        needsTotpSetup: false
+        staff: sanitizeStaffPublic(staff),
+        csrfToken: session.csrfToken,
+        authAt: session.authAt,
+        expiresAt: session.exp,
+        idleTimeoutMs: CMS_IDLE_TIMEOUT_MS,
+        stepUpFreshUntil: session.authAt + 300 * 1000
       });
     }
 
-    let staff: CmsStaffMember | undefined = db.cmsStaff.find(
+    const staff: CmsStaffMember | undefined = db.cmsStaff.find(
       (s: CmsStaffMember) => s.email.toLowerCase() === cleanIdentifier
     );
-    // Allow legacy owner alias during initial migration when only the single owner exists
-    const isSingleOwner = db.cmsStaff.length === 1 && db.cmsStaff[0].role === 'owner';
-    const allowLegacyDevAlias =
-      isSingleOwner && (!db.cmsStaff[0].totpEnabled || Boolean(db.cmsStaff[0].legacySalt));
-    if (
-      !staff &&
-      isSingleOwner &&
-      (cleanIdentifier === 'owner' || cleanIdentifier === 'admin' || (cleanIdentifier === 'developer' && allowLegacyDevAlias))
-    ) {
-      staff = db.cmsStaff[0];
-    }
 
     if (!staff || staff.status !== 'active') {
       const attempt = deps.recordLoginFailure(`cms:${cleanIdentifier}`, ip);
@@ -573,130 +514,21 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     if (check.needsRehash) {
       staff.passwordHash = await hashPasswordScrypt(parsed.data.password);
       delete staff.legacySalt;
-      staff.updatedAt = new Date().toISOString();
-      deps.saveDb(db);
     }
-
-    if (!staff.totpEnabled || !staff.totpSecretEncrypted) {
-      const totp = generateTotpSetup(staff.email);
-      createPreAuthChallenge(req, res, staff, totp.encryptedSecret);
-      return res.json({
-        success: true,
-        step: 'totp_setup',
-        needsTotpSetup: true,
-        staffEmail: staff.email,
-        otpauthUrl: totp.otpauthUrl,
-        manualSecret: totp.secret
-      });
-    }
-
-    createPreAuthChallenge(req, res, staff);
-    return res.json({
-      success: true,
-      step: 'totp_verify',
-      needsTotpSetup: false
-    });
-  });
-
-  // Step 2a: Rotate or retrieve TOTP QR for authenticated staff (from Security settings)
-  router.post('/auth/totp/setup', requireCmsSession, async (req: CmsRequest, res: Response) => {
-    const db = deps.getDb();
-    ensureCmsCollections(db);
-    const staff: CmsStaffMember | undefined = db.cmsStaff.find((s: CmsStaffMember) => s.id === req.cmsSession!.staffId);
-    if (!staff) {
-      return res.status(404).json({ success: false, error: 'Staff member not found.' });
-    }
-    const totp = generateTotpSetup(staff.email);
-    createPreAuthChallenge(req, res, staff, totp.encryptedSecret);
-    return res.json({
-      success: true,
-      otpauthUrl: totp.otpauthUrl,
-      manualSecret: totp.secret
-    });
-  });
-
-  // Step 2b: Verify 6-digit TOTP or single-use recovery code -> issue __Host-xh_admin session
-  router.post('/auth/totp/verify', async (req: Request, res: Response) => {
-    const ip = getClientIp(req);
-    const parsed = totpVerifySchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ success: false, error: 'Enter your 6-digit authenticator code or recovery code.' });
-    }
-
-    const challenge = getPreAuthChallenge(req);
-    if (!challenge) {
-      return res.status(401).json({
-        success: false,
-        error: 'Verification challenge expired. Please enter your email and password again.'
-      });
-    }
-
-    const lockout = deps.checkLockout(`cms_totp:${challenge.staffId}`, ip);
-    if (lockout.locked) {
-      return res.status(429).json({
-        success: false,
-        error: `Too many invalid authenticator attempts. Wait ${lockout.remainingSec}s.`
-      });
-    }
-
-    const db = deps.getDb();
-    ensureCmsCollections(db);
-    const staff: CmsStaffMember | undefined = db.cmsStaff.find((s: CmsStaffMember) => s.id === challenge.staffId);
-    if (!staff || staff.status !== 'active') {
-      return res.status(401).json({ success: false, error: 'Account unavailable.' });
-    }
-
-    const candidateSecret = challenge.pendingTotpSecretEncrypted || staff.totpSecretEncrypted;
-    let verified = verifyTotpCode(parsed.data.code, candidateSecret);
-    let usedRecoveryCode = false;
-
-    if (!verified && staff.totpEnabled && Array.isArray(staff.recoveryCodeHashes) && staff.recoveryCodeHashes.length > 0) {
-      const rec = await consumeRecoveryCode(parsed.data.code, staff.recoveryCodeHashes);
-      if (rec.matched) {
-        verified = true;
-        usedRecoveryCode = true;
-        staff.recoveryCodeHashes = rec.remainingHashes;
-      }
-    }
-
-    if (!verified) {
-      deps.recordLoginFailure(`cms_totp:${challenge.staffId}`, ip);
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid 6-digit authenticator or recovery code.'
-      });
-    }
-
-    deps.clearLoginFailure(`cms_totp:${challenge.staffId}`, ip);
-
-    let newRecoveryCodes: string[] | undefined;
-    if (challenge.pendingTotpSecretEncrypted) {
-      staff.totpSecretEncrypted = challenge.pendingTotpSecretEncrypted;
-      staff.totpEnabled = true;
-      const generated = await generateRecoveryCodes(8);
-      staff.recoveryCodeHashes = generated.hashedCodes;
-      newRecoveryCodes = generated.plainCodes;
-    }
-
     staff.lastLoginAt = new Date().toISOString();
     staff.updatedAt = new Date().toISOString();
     deps.saveDb(db);
 
-    clearPreAuthChallenge(req, res);
     const session = createCmsSession(req, res, staff);
-
     appendCmsAudit(deps, {
       actorId: staff.id,
       actorEmail: staff.email,
       actorRole: staff.role,
-      action: usedRecoveryCode ? 'CMS_LOGIN_RECOVERY_CODE' : 'CMS_LOGIN_MFA_VERIFIED',
+      action: 'CMS_LOGIN_VERIFIED',
       target: staff.email,
-      summary: newRecoveryCodes
-        ? 'Completed initial TOTP enrollment and started CMS admin session.'
-        : 'Verified password and 2FA code; CMS admin session started.',
-      severity: usedRecoveryCode ? 'warning' : 'info',
-      ip,
-      withReceipt: Boolean(newRecoveryCodes)
+      summary: 'Verified User ID and password on server; CMS admin session started.',
+      severity: 'info',
+      ip
     });
 
     return res.json({
@@ -706,7 +538,7 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       authAt: session.authAt,
       expiresAt: session.exp,
       idleTimeoutMs: CMS_IDLE_TIMEOUT_MS,
-      recoveryCodes: newRecoveryCodes
+      stepUpFreshUntil: session.authAt + 300 * 1000
     });
   });
 
@@ -727,16 +559,15 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       authAt: s.authAt,
       expiresAt: s.exp,
       idleTimeoutMs: CMS_IDLE_TIMEOUT_MS,
-      stepUpFreshUntil: s.authAt + 300 * 1000,
-      recoveryCodesRemaining: Array.isArray(staff.recoveryCodeHashes) ? staff.recoveryCodeHashes.length : 0
+      stepUpFreshUntil: s.authAt + 300 * 1000
     });
   });
 
-  // Step-Up Re-authentication for destructive / sensitive actions
+  // Step-Up Re-authentication for destructive / sensitive actions (password verified on server)
   router.post('/auth/step-up', requireCmsSession, async (req: CmsRequest, res: Response) => {
     const parsed = stepUpSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ success: false, error: 'Current password and 6-digit TOTP code are required.' });
+      return res.status(400).json({ success: false, error: 'Current password is required.' });
     }
 
     const db = deps.getDb();
@@ -755,18 +586,18 @@ export function createCmsRouter(deps: CmsRouterDeps) {
     const pwCheck = matchesEnvPassword
       ? { valid: true }
       : await verifyStoredPassword(parsed.data.password, staff.passwordHash, staff.legacySalt);
-    if (!pwCheck.valid || !verifyTotpCode(parsed.data.code, staff.totpSecretEncrypted)) {
+    if (!pwCheck.valid) {
       appendCmsAudit(deps, {
         actorId: staff.id,
         actorEmail: staff.email,
         actorRole: staff.role,
         action: 'CMS_STEP_UP_FAILED',
         target: staff.email,
-        summary: 'Failed step-up password/2FA verification.',
+        summary: 'Failed step-up password verification.',
         severity: 'warning',
         ip: getClientIp(req)
       });
-      return res.status(401).json({ success: false, error: 'Invalid password or 2FA code.' });
+      return res.status(401).json({ success: false, error: 'Invalid password.' });
     }
 
     const rotated = rotateCmsSession(req, res, req.cmsSession!, staff, true);
@@ -1402,7 +1233,6 @@ export function createCmsRouter(deps: CmsRouterDeps) {
         fullName: parsed.data.fullName,
         role: parsed.data.role,
         passwordHash,
-        totpEnabled: false,
         status: 'active',
         invitedBy: req.cmsSession!.email,
         createdAt: new Date().toISOString(),

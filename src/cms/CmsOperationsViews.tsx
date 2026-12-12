@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import QRCode from 'qrcode';
 import {
   AlertTriangle,
   Building2,
@@ -9,7 +8,6 @@ import {
   Clock,
   Download,
   Eye,
-  KeyRound,
   Lock,
   Mail,
   Plus,
@@ -1186,7 +1184,6 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
               <tr className="border-b" style={{ borderColor: 'var(--cms-line)', color: 'var(--cms-ink-muted)' }}>
                 <th scope="col" className="py-3 px-4 font-semibold">Person</th>
                 <th scope="col" className="py-3 px-3 font-semibold">Role</th>
-                <th scope="col" className="py-3 px-3 font-semibold">2FA</th>
                 <th scope="col" className="py-3 px-3 font-semibold">Last sign-in</th>
                 <th scope="col" className="py-3 px-4 text-right font-semibold">Actions</th>
               </tr>
@@ -1215,9 +1212,6 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
                     ) : (
                       <RoleBadge role={m.role} />
                     )}
-                  </td>
-                  <td className="py-3 px-3">
-                    {m.totpEnabled ? <StatusPill status="verified" /> : <StatusPill status="pending" />}
                   </td>
                   <td className="py-3 px-3 font-mono">{formatNptTime(m.lastLoginAt)}</td>
                   <td className="py-3 px-4 text-right">
@@ -1445,9 +1439,6 @@ export const SafetyOperationsView: React.FC<CommonProps & { section: 'audit' | '
 
   const [sessions, setSessions] = useState<CmsActiveSessionInfo[]>([]);
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirm: '' });
-  const [qrUrl, setQrUrl] = useState('');
-  const [manualSecret, setManualSecret] = useState('');
-  const [totpCode, setTotpCode] = useState('');
 
   const load = async () => {
     if (section === 'audit') {
@@ -1607,28 +1598,6 @@ export const SafetyOperationsView: React.FC<CommonProps & { section: 'audit' | '
     });
   };
 
-  const handleStartTotpRotate = async () => {
-    await runWithStepUp('Re-enroll authenticator app', async () => {
-      const res = await cmsApi.setupTotp();
-      setManualSecret(res.manualSecret);
-      const url = await QRCode.toDataURL(res.otpauthUrl, { width: 180, margin: 1 });
-      setQrUrl(url);
-    });
-  };
-
-  const handleConfirmTotpRotate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await cmsApi.verifyTotp(totpCode.trim());
-      setQrUrl('');
-      setManualSecret('');
-      setTotpCode('');
-      showToast('Authenticator app updated.');
-    } catch (err: any) {
-      showToast(err?.message || 'Verification failed.');
-    }
-  };
-
   const handleRevokeAll = async () => {
     await runWithStepUp('Sign out all other admin sessions', async () => {
       const res = await cmsApi.revokeAllOtherSessions('Owner terminated other active sessions');
@@ -1644,11 +1613,11 @@ export const SafetyOperationsView: React.FC<CommonProps & { section: 'audit' | '
           Security &amp; sessions
         </h1>
         <p className="text-xs mt-1" style={{ color: 'var(--cms-ink-muted)' }}>
-          Manage your password, 2FA authenticator, and active workspace sessions.
+          Manage your password and active workspace sessions.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="max-w-xl">
         <form
           onSubmit={handlePasswordChange}
           className="rounded-xl border p-5 space-y-3"
@@ -1692,51 +1661,6 @@ export const SafetyOperationsView: React.FC<CommonProps & { section: 'audit' | '
             Update password
           </button>
         </form>
-
-        <div
-          className="rounded-xl border p-5 space-y-3"
-          style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}
-        >
-          <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-blue-600" />
-            <h2 className="text-sm font-semibold">Authenticator (2FA)</h2>
-          </div>
-          <p className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>
-            TOTP 2FA is active on your account. Rotate your key if you replace your device.
-          </p>
-          {!qrUrl ? (
-            <button
-              type="button"
-              onClick={handleStartTotpRotate}
-              className="min-h-[40px] px-4 rounded-lg border text-xs font-semibold cursor-pointer"
-              style={{ borderColor: 'var(--cms-line)' }}
-            >
-              Rotate authenticator QR
-            </button>
-          ) : (
-            <form onSubmit={handleConfirmTotpRotate} className="space-y-3">
-              <img src={qrUrl} alt="New TOTP QR code" className="w-36 h-36 rounded-lg border bg-white p-1.5" />
-              <div className="text-xs font-mono break-all">{manualSecret}</div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  maxLength={6}
-                  placeholder="6-digit code"
-                  value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value.replace(/[^0-9]/g, ''))}
-                  className="min-h-[40px] px-3 rounded-lg border font-mono text-sm"
-                  style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-                />
-                <button
-                  type="submit"
-                  className="min-h-[40px] px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer"
-                >
-                  Confirm new key
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
       </div>
 
       {(staff.role === 'owner' || staff.role === 'auditor') && (

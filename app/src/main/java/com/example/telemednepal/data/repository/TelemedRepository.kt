@@ -26,23 +26,7 @@ class TelemedRepository(private val database: AppDatabase) {
     private val prescriptionDao = database.prescriptionDao()
     private val userDao = database.userDao()
 
-    private val _currentUser = MutableStateFlow<User?>(
-        User(
-            id = "usr_004",
-            username = "patient_nepal",
-            role = "patient",
-            fullName = "Nepal Parajuli",
-            phone = "+977-9818765432",
-            email = "nepal.parajuli.77@gmail.com",
-            bloodGroup = "O+",
-            age = 29,
-            gender = "Male",
-            district = "Kathmandu",
-            address = "Baneshwor, Kathmandu",
-            allergies = "Penicillin",
-            emergencyContact = "+977-9801122334"
-        )
-    )
+    private val _currentUser = MutableStateFlow<User?>(null)
     val currentUser: Flow<User?> = _currentUser.asStateFlow()
 
     init {
@@ -66,55 +50,16 @@ class TelemedRepository(private val database: AppDatabase) {
 
     suspend fun login(identifier: String, password: String):Result<User> = withContext(Dispatchers.IO) {
         val cleanId = identifier.trim().lowercase()
-        if (cleanId == "admin" || cleanId.contains("admin")) {
-            val adminUser = User(
-                id = "usr_001",
-                username = "admin",
-                role = "admin",
-                fullName = "System Administrator",
-                phone = "+977-9801234567",
-                email = "admin@telemednepal.org.np"
-            )
-            _currentUser.value = adminUser
-            return@withContext Result.success(adminUser)
-        }
-
-        if (cleanId.contains("nepal.parajuli") || cleanId == "patient_nepal") {
-            val patientUser = User(
-                id = "usr_004",
-                username = "patient_nepal",
-                role = "patient",
-                fullName = "Nepal Parajuli",
-                phone = "+977-9818765432",
-                email = "nepal.parajuli.77@gmail.com",
-                bloodGroup = "O+",
-                age = 29,
-                gender = "Male",
-                district = "Kathmandu",
-                address = "Baneshwor, Kathmandu",
-                allergies = "Penicillin",
-                emergencyContact = "+977-9801122334"
-            )
-            _currentUser.value = patientUser
-            return@withContext Result.success(patientUser)
+        if (cleanId.isBlank() || password.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Username and password are required"))
         }
 
         val found = userDao.getUserByUsernameOrEmail(cleanId, cleanId)
-        if (found != null) {
+        if (found != null && found.password == password) {
             _currentUser.value = found
             Result.success(found)
         } else {
-            val guestUser = User(
-                id = "usr_${System.currentTimeMillis()}",
-                username = cleanId,
-                role = "patient",
-                fullName = identifier,
-                phone = "+977-9800000000",
-                email = "$cleanId@telemed.np"
-            )
-            userDao.insertUser(guestUser)
-            _currentUser.value = guestUser
-            Result.success(guestUser)
+            Result.failure(IllegalStateException("Invalid credentials"))
         }
     }
 
@@ -770,44 +715,8 @@ class TelemedRepository(private val database: AppDatabase) {
             )
         )
 
-        val INITIAL_APPOINTMENTS_SEED = listOf(
-            Appointment(
-                id = "apt_003",
-                patientUsername = "patient_nepal",
-                patientName = "Nepal Parajuli",
-                doctorId = "doc_002",
-                doctorName = "Dr. Sita Adhikari",
-                specialty = "Gynecology & Obstetrics",
-                hospital = "Patan Hospital",
-                date = "2026-09-22",
-                time = "11:00 AM",
-                type = "Video Consultation",
-                status = "Confirmed",
-                symptoms = "Routine seasonal health review & preventive consultation.",
-                feeNpr = 900,
-                meetingLink = "https://telemednepal.org.np/room/nep-v2-apt003"
-            )
-        )
+        val INITIAL_APPOINTMENTS_SEED = emptyList<Appointment>()
 
-        val INITIAL_PRESCRIPTIONS_SEED = listOf(
-            Prescription(
-                id = "rx_002",
-                appointmentId = "apt_003",
-                patientUsername = "patient_nepal",
-                patientName = "Nepal Parajuli",
-                doctorId = "doc_002",
-                doctorName = "Dr. Sita Adhikari",
-                specialty = "Gynecology & Obstetrics",
-                date = "2026-08-20",
-                diagnosis = "Routine Preventive Health Check",
-                bp = "120/80 mmHg",
-                pulse = "76 bpm",
-                weightKg = 68,
-                spO2 = "98%",
-                medicinesSummary = "Ferrous Ascorbate + Folic Acid (100mg / 1.5mg, Once daily post lunch, 30 days) | Vitamin C 500mg (Once daily, 15 days)",
-                lifestyleAdvice = "Maintain balanced diet rich in leafy greens. Drink 2.5 - 3 liters boiled water daily. Wear mask in dusty areas.",
-                followUpDate = "2026-09-22"
-            )
-        )
+        val INITIAL_PRESCRIPTIONS_SEED = emptyList<Prescription>()
     }
 }

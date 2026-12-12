@@ -44,6 +44,21 @@ import { canPersistClientPhi, clearAllClientPhiStorage } from './utils/clientVau
 
 const CmsAdminApp = React.lazy(() => import('./cms/CmsAdminApp'));
 
+const GUEST_USER: User = {
+  id: 'guest',
+  username: 'guest',
+  role: 'patient',
+  full_name: 'Guest Patient',
+  phone: '',
+  email: '',
+  blood_group: 'O+',
+  age: 0,
+  gender: 'Other',
+  district: 'Kathmandu',
+  emergency_contact: '',
+  allergies: []
+};
+
 // Auto-complete appointments whose date has passed
 function syncAppointmentStatuses(apts: Appointment[]): Appointment[] {
   const now = new Date();
@@ -175,7 +190,7 @@ export default function App() {
       const saved = localStorage.getItem('xenon_users') || localStorage.getItem('telemed_users');
       if (saved) {
         const parsed = JSON.parse(saved) as User[];
-        // Filter out legacy mock accounts and never cache admin accounts locally
+        // Filter out legacy demo/retired accounts and never cache admin accounts locally
         const cleaned = parsed.filter(
           (u) =>
             (u.role as string) !== 'developer' &&
@@ -186,10 +201,6 @@ export default function App() {
             u.username !== 'user_patient_demo' &&
             u.full_name !== 'Ram Sharan Parajuli'
         );
-        // Ensure Nepal Parajuli is present
-        if (!cleaned.some((u) => u.username === 'nepal')) {
-          cleaned.unshift(INITIAL_USERS[0]);
-        }
         localStorage.setItem('xenon_users', JSON.stringify(cleaned));
         return cleaned;
       }
@@ -1010,7 +1021,7 @@ export default function App() {
   };
 
   // Safe fallback user for records and booking if logged out
-  const activeUser = currentUser || INITIAL_USERS[0];
+  const activeUser = currentUser || GUEST_USER;
 
   // Automatic orientation / landscape mode handler
   useEffect(() => {

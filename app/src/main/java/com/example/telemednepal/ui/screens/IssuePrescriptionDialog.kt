@@ -24,7 +24,7 @@ fun IssuePrescriptionDialog(viewModel: TelemedViewModel) {
     val lang by viewModel.language.collectAsState()
     val user by viewModel.currentUser.collectAsState()
 
-    var patientName by remember { mutableStateOf("Nepal Parajuli") }
+    var patientName by remember { mutableStateOf("") }
     var diagnosis by remember { mutableStateOf("Acute Upper Respiratory Infection & Seasonal Rhinitis") }
     var bp by remember { mutableStateOf("120/80 mmHg") }
     var pulse by remember { mutableStateOf("76 bpm") }

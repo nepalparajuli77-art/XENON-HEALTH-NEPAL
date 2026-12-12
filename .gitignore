@@ -12,6 +12,7 @@ data/*
 !data/hospitals-seed.json
 logs/
 .aistudio/
+public/assets/aistudio/
 .gradle/
 *.pem
 *.key
