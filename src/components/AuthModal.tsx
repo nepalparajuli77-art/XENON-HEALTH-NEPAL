@@ -72,6 +72,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         setActiveTab('login');
       }
+      setLoginIdentifier('');
+      setLoginPassword('');
+      setRecoveryTarget('');
+      setRecoveryEnteredOtp('');
+      setRecoveryErrorMsg('');
+      setRecoverySuccessMsg('');
+      setShowRecoveryFlow(false);
       setError('');
       setSuccessMsg('');
     }
@@ -734,7 +741,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <span>{language === 'np' ? 'Google मार्फत जारी राख्नुहोस्' : 'Continue with Google'}</span>
               </button>
               <p className="text-[10px] text-center text-slate-500 dark:text-slate-400">
-                Open to any Gmail / Google account · Confirmation sent from <span className="font-mono">aaravpr2011.alt@gmail.com</span>
+                Sign in or register quickly using your Google account
               </p>
             </div>
 
@@ -744,7 +751,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
             </div>
 
-          <form onSubmit={handleLoginSubmit} className="space-y-3.5 text-xs">
+          <form onSubmit={handleLoginSubmit} autoComplete="off" className="space-y-3.5 text-xs">
 
             <div>
               <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
@@ -752,10 +759,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </label>
               <input
                 type="text"
+                name="xenon_account_identifier"
+                autoComplete="off"
                 required
                 value={loginIdentifier}
                 onChange={(e) => setLoginIdentifier(e.target.value)}
-                placeholder="e.g. nepal or patient@gmail.com"
+                placeholder="Enter your username or email"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-950 dark:text-white font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
               />
             </div>
@@ -767,6 +776,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  name="xenon_account_password"
+                  autoComplete="new-password"
                   required
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
@@ -803,12 +814,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 >
                   {showRecoveryFlow
                     ? (language === 'np' ? 'खाता रिकभरी बन्द गर्नुहोस्' : 'Hide recovery')
-                    : (language === 'np' ? 'पासवर्ड बिर्सनुभयो? जिमेलबाट रिकभर गर्नुहोस्' : 'Forgot password? Recover via Gmail')}
+                    : (language === 'np' ? 'पासवर्ड बिर्सनुभयो? इमेलबाट रिकभर गर्नुहोस्' : 'Forgot password? Reset via Email')}
                 </button>
               </div>
             </div>
 
-            {/* Google Workspace Account Recovery Card (Active after 3 failed tries or on demand) */}
+            {/* Email OTP Account Recovery Card */}
             {showRecoveryFlow && (
               <div className="p-3.5 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950/50 dark:to-indigo-950/50 border-2 border-blue-400 dark:border-blue-700 space-y-3 animate-in fade-in slide-in-from-top-2 shadow-sm">
                 <div className="flex items-start justify-between gap-2">
@@ -818,7 +829,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </div>
                     <div>
                       <h4 className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <span>Account Recovery via Gmail</span>
+                        <span>Account Recovery via Email</span>
                         {failedAttempts >= 3 && (
                           <span className="px-1.5 py-0.5 rounded-md bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 text-[10px] font-bold">
                             3+ Tries Triggered
@@ -856,14 +867,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 {!recoveryOtpSent ? (
                   <div className="space-y-2">
                     <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                      Your Username or Registered Gmail Address:
+                      Username or Registered Email:
                     </label>
                     <div className="flex gap-2">
                       <div className="relative flex-1">
                         <UserIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input
                           type="text"
-                          value={recoveryTarget || loginIdentifier}
+                          name="xenon_recovery_identifier"
+                          autoComplete="off"
+                          value={recoveryTarget}
                           onChange={(e) => setRecoveryTarget(e.target.value)}
                           placeholder="Enter your username or registered email"
                           className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"

@@ -14,7 +14,7 @@ export interface EmailDispatchLog {
   error?: string;
 }
 
-export const DEFAULT_SENDER_EMAIL = 'aaravpr2011.alt@gmail.com';
+export const DEFAULT_SENDER_EMAIL = '';
 
 export function getEmailRuntimeConfig() {
   const host = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
@@ -23,7 +23,7 @@ export function getEmailRuntimeConfig() {
   const senderEmail = (
     process.env.SMTP_USER ||
     process.env.GMAIL_SENDER_EMAIL ||
-    DEFAULT_SENDER_EMAIL
+    ''
   ).trim();
   const smtpPass = (
     process.env.SMTP_PASS ||
@@ -241,7 +241,7 @@ export async function dispatchSystemEmail(params: {
     };
   }
 
-  // 1. Primary path: Server SMTP via aaravpr2011.alt@gmail.com (works for ALL users without OAuth test-user approval)
+  // 1. Primary path: Server SMTP via configured SMTP_USER / GMAIL_SENDER_EMAIL env var
   if (transporter) {
     try {
       const info = await transporter.sendMail({

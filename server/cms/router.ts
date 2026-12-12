@@ -1354,6 +1354,146 @@ export function createCmsRouter(deps: CmsRouterDeps) {
   );
 
   // ============================================================================
+  // OWNER-ONLY LOGIN DETAILS DIRECTORY EXPORT & PATIENT PASSWORD RESET
+  // ============================================================================
+  router.get(
+    '/people/credentials-directory',
+    requireCmsSession,
+    requireCmsRole('owner'),
+    requireFreshAuth(300),
+    (req: CmsRequest, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const db = deps.getDb();
+      ensureCmsCollections(db);
+
+      const envAdmin = getEnvAdminCredentials();
+      const admins = db.cmsStaff
+        .filter((s: CmsStaffMember) => s.status === 'active')
+        .map((s: CmsStaffMember) => ({
+          id: s.id,
+          userId: s.email,
+          fullName: s.fullName,
+          role: s.role === 'owner' ? 'Single Administrator' : s.role,
+          loginPath: '/cms/admin',
+          passwordStatus: envAdmin && s.email.toLowerCase() === envAdmin.userId.toLowerCase()
+            ? 'Configured via server secret (CMS_ADMIN_PASSWORD) + scrypt hash'
+            : 'Configured (one-way server scrypt hash)',
+          lastLoginAt: s.lastLoginAt || null
+        }));
+
+      const doctors = deps.getAllDoctorsMerged().map((d: any) => ({
+        id: d.id,
+        name: d.name,
+        nmcNumber: d.nmc_number || '',
+        specialty: d.specialty || '',
+        hospital: d.hospital || '',
+        loginPortal: 'Sign In modal -> Enter as Doctor',
+        passcodeConfigured: Boolean(d.pin_hash),
+        passcodeStatus: d.pin_hash
+          ? 'Configured (one-way server scrypt hash)'
+          : 'Unclaimed (doctor sets passcode on first sign-in or via Admin reset)'
+      }));
+
+      const patients = (db.users || [])
+        .filter((u: any) => u.role === 'patient')
+        .map((u: any) => ({
+          id: u.id,
+          username: u.username,
+          fullName: u.full_name,
+          email: u.email || '',
+          phone: u.phone || '',
+          district: u.district || 'Kathmandu',
+          loginPortal: 'Sign In modal -> Username / Email + Password or Google Sign-In',
+          passwordConfigured: Boolean(u.password_hash || u.password),
+          authStatus: u.password_hash
+            ? 'Password configured (one-way server scrypt hash)'
+            : 'Google Sign-In / Email recovery required',
+          createdAt: u.created_at || null
+        }));
+
+      const entry = appendCmsAudit(deps, {
+        actorId: req.cmsSession!.staffId,
+        actorEmail: req.cmsSession!.email,
+        actorRole: req.cmsSession!.role,
+        action: 'CREDENTIALS_DIRECTORY_DOWNLOADED',
+        target: 'all_accounts_directory',
+        summary: `Exported login directory for ${admins.length} admin, ${doctors.length} doctors, and ${patients.length} patients.`,
+        severity: 'warning',
+        ip: getClientIp(req),
+        withReceipt: true
+      });
+
+      return res.json({
+        success: true,
+        generatedAt: new Date().toISOString(),
+        receiptId: entry.receiptId,
+        directory: {
+          admins,
+          doctors,
+          patients,
+          securityNote:
+            'Existing passwords and doctor passcodes are one-way scrypt hashed on the server so plaintext passwords are never stored in the database or GitHub. Use Reset & Download in the Admin console to issue and save a new credential file for any doctor or patient.'
+        }
+      });
+    }
+  );
+
+  router.post(
+    '/people/patients/:id/reset-password',
+    requireCmsSession,
+    requireCmsRole('owner'),
+    requireFreshAuth(300),
+    async (req: CmsRequest, res: Response) => {
+      const { id } = req.params;
+      const newPassword = String(req.body?.newPassword || '').trim();
+      const reason = String(req.body?.reason || '').trim();
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        return res.status(400).json({ success: false, error: 'New password must be 8–128 characters.' });
+      }
+      if (reason.length < 4) {
+        return res.status(400).json({ success: false, error: 'Please include a short reason (min 4 characters).' });
+      }
+
+      const db = deps.getDb();
+      const target = (db.users || []).find((u: any) => u.id === id && u.role === 'patient');
+      if (!target) {
+        return res.status(404).json({ success: false, error: 'Patient account not found.' });
+      }
+
+      target.password_hash = await hashPasswordScrypt(newPassword);
+      delete target.password_salt;
+      delete target.password;
+      target.updated_at = new Date().toISOString();
+      deps.saveDb(db);
+
+      const entry = appendCmsAudit(deps, {
+        actorId: req.cmsSession!.staffId,
+        actorEmail: req.cmsSession!.email,
+        actorRole: req.cmsSession!.role,
+        action: 'PATIENT_PASSWORD_RESET',
+        target: `${target.username} (${target.id})`,
+        summary: `Administrator reset password for patient ${target.username}.`,
+        reason,
+        severity: 'warning',
+        ip: getClientIp(req),
+        withReceipt: true
+      });
+      deps.logSecurityEvent(getClientIp(req), 'PASSWORD_RESET', req.cmsSession!.email, 'info', `Patient password reset by admin for ${target.username}.`);
+
+      return res.json({
+        success: true,
+        patient: {
+          id: target.id,
+          username: target.username,
+          fullName: target.full_name,
+          email: target.email || ''
+        },
+        receiptId: entry.receiptId
+      });
+    }
+  );
+
+  // ============================================================================
   // MASKED PATIENTS, APPOINTMENTS & BREAK-GLASS EMERGENCY ACCESS
   // ============================================================================
   router.get('/people/patients', requireCmsSession, requireCmsRole('owner', 'support', 'clinical_reviewer'), (req: CmsRequest, res: Response) => {

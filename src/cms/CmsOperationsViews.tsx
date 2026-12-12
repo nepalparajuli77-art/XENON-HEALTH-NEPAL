@@ -8,6 +8,7 @@ import {
   Clock,
   Download,
   Eye,
+  KeyRound,
   Lock,
   Mail,
   Plus,
@@ -78,6 +79,105 @@ function formatNptTime(iso?: string): string {
   } catch {
     return iso;
   }
+}
+
+function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function formatCredentialsDirectoryTxt(
+  payload: Awaited<ReturnType<typeof cmsApi.getCredentialsDirectory>>
+): string {
+  const { generatedAt, receiptId, directory } = payload;
+  const lines: string[] = [
+    '========================================================================',
+    'XENON HEALTH NEPAL - ADMIN LOGIN & CREDENTIALS DIRECTORY',
+    '========================================================================',
+    `Generated (UTC): ${generatedAt}`,
+    `Audit Receipt:   ${receiptId || 'N/A'}`,
+    '',
+    'SECURITY POLICY:',
+    directory.securityNote,
+    'To issue a new password or passcode with an immediate downloadable .txt',
+    'login slip, use "Reset credential" (Doctors) or "Reset password" (Patients)',
+    'inside /cms/admin.',
+    '',
+    '------------------------------------------------------------------------',
+    `1. ADMINISTRATOR ACCOUNT (${directory.admins.length})`,
+    '------------------------------------------------------------------------'
+  ];
+
+  if (directory.admins.length === 0) {
+    lines.push('No administrator account bootstrapped yet.');
+  } else {
+    directory.admins.forEach((a, idx) => {
+      lines.push(
+        `[${idx + 1}] User ID:         ${a.userId}`,
+        `    Full Name:       ${a.fullName}`,
+        `    Role:            ${a.role}`,
+        `    Login URL Path:  ${a.loginPath}`,
+        `    Password Storage:${a.passwordStatus}`,
+        `    Env Secret Keys: CMS_ADMIN_USER_ID / CMS_ADMIN_PASSWORD`,
+        `    Last Sign-In:    ${a.lastLoginAt || 'Never'}`,
+        ''
+      );
+    });
+  }
+
+  lines.push(
+    '------------------------------------------------------------------------',
+    `2. DOCTORS DIRECTORY (${directory.doctors.length})`,
+    '------------------------------------------------------------------------'
+  );
+  if (directory.doctors.length === 0) {
+    lines.push('No doctors registered in directory.');
+  } else {
+    directory.doctors.forEach((d, idx) => {
+      lines.push(
+        `[${idx + 1}] Doctor ID:       ${d.id}`,
+        `    Name:            ${d.name}`,
+        `    NMC #:           ${d.nmcNumber || 'Unlisted'}`,
+        `    Specialty:       ${d.specialty}`,
+        `    Hospital:        ${d.hospital}`,
+        `    Login Portal:    ${d.loginPortal}`,
+        `    Passcode Status: ${d.passcodeStatus}`,
+        ''
+      );
+    });
+  }
+
+  lines.push(
+    '------------------------------------------------------------------------',
+    `3. REGISTERED PATIENTS (${directory.patients.length})`,
+    '------------------------------------------------------------------------'
+  );
+  if (directory.patients.length === 0) {
+    lines.push('No patient accounts registered yet.');
+  } else {
+    directory.patients.forEach((p, idx) => {
+      lines.push(
+        `[${idx + 1}] Patient ID:      ${p.id}`,
+        `    Username:        ${p.username}`,
+        `    Full Name:       ${p.fullName}`,
+        `    Email:           ${p.email || '—'}`,
+        `    Phone:           ${p.phone || '—'}`,
+        `    District:        ${p.district || '—'}`,
+        `    Login Portal:    ${p.loginPortal}`,
+        `    Auth Status:     ${p.authStatus}`,
+        `    Created At:      ${p.createdAt || '—'}`,
+        ''
+      );
+    });
+  }
+
+  lines.push('========================================================================');
+  return lines.join('\n');
 }
 
 export const RoleBadge: React.FC<{ role: CmsRole | string }> = ({ role }) => (
@@ -511,7 +611,9 @@ export const DoctorsDirectoryView: React.FC<CommonProps> = ({
   const handleResetPin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected) return;
-    if (newPin.trim().length < 8) {
+    const targetDoc = selected;
+    const issuedPin = newPin.trim();
+    if (issuedPin.length < 8) {
       showToast('New PIN/passcode must be at least 8 characters.');
       return;
     }
@@ -519,14 +621,31 @@ export const DoctorsDirectoryView: React.FC<CommonProps> = ({
       showToast('Enter a reason for resetting doctor credentials.');
       return;
     }
-    await runWithStepUp(`Reset credentials for ${selected.name}`, async () => {
-      const res = await cmsApi.resetDoctorPin(selected.id, {
-        newPin: newPin.trim(),
+    await runWithStepUp(`Reset credentials for ${targetDoc.name}`, async () => {
+      const res = await cmsApi.resetDoctorPin(targetDoc.id, {
+        newPin: issuedPin,
         reason: pinReason.trim()
       });
       setNewPin('');
       setPinReason('');
-      showToast(`Updated credentials. Receipt ${res.receiptId} saved.`);
+      downloadTextFile(
+        `xenon-doctor-login-${targetDoc.id}.txt`,
+        [
+          'XENON HEALTH NEPAL - DOCTOR LOGIN SLIP',
+          '======================================',
+          `Doctor ID:    ${targetDoc.id}`,
+          `Name:         ${targetDoc.name}`,
+          `NMC Number:   ${targetDoc.nmc_number || 'Unlisted'}`,
+          `Hospital:     ${targetDoc.hospital}`,
+          `Login Portal: Sign In -> Enter as Doctor`,
+          `New Passcode: ${issuedPin}`,
+          `Audit Receipt:${res.receiptId || 'N/A'}`,
+          `Issued At:    ${new Date().toISOString()}`,
+          '',
+          'Keep this slip private. Passcodes are stored as one-way scrypt hashes on the server.'
+        ].join('\n')
+      );
+      showToast(`Updated credentials & downloaded login slip. Receipt ${res.receiptId} saved.`);
       await load();
     });
   };
@@ -662,7 +781,7 @@ export const DoctorsDirectoryView: React.FC<CommonProps> = ({
 
               {staff.role === 'owner' && (
                 <form onSubmit={handleResetPin} className="space-y-2.5 pt-4 border-t" style={{ borderColor: 'var(--cms-line)' }}>
-                  <div className="text-xs font-semibold">Reset doctor portal credential (requires step-up)</div>
+                  <div className="text-xs font-semibold">Reset doctor portal credential &amp; download .txt login slip (requires step-up)</div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
                       type="password"
@@ -682,10 +801,11 @@ export const DoctorsDirectoryView: React.FC<CommonProps> = ({
                     />
                     <button
                       type="submit"
-                      className="min-h-[40px] px-3 rounded-lg border text-xs font-semibold cursor-pointer"
+                      className="min-h-[40px] px-3 rounded-lg border text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5"
                       style={{ borderColor: 'var(--cms-line)' }}
                     >
-                      Reset credential
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Reset &amp; download</span>
                     </button>
                   </div>
                 </form>
@@ -1045,6 +1165,11 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
 
   const [bgPatientId, setBgPatientId] = useState<string | null>(null);
   const [bgReason, setBgReason] = useState('');
+  const [showOtherStaff, setShowOtherStaff] = useState(false);
+
+  const [pwdPatient, setPwdPatient] = useState<{ id: string; username: string; full_name: string } | null>(null);
+  const [patientNewPwd, setPatientNewPwd] = useState('');
+  const [patientPwdReason, setPatientPwdReason] = useState('');
 
   const load = async () => {
     if (section === 'staff') {
@@ -1100,136 +1225,247 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
       });
     };
 
+    const handleDownloadDirectory = async (format: 'txt' | 'json') => {
+      await runWithStepUp(`Download full login directory (${format.toUpperCase()})`, async () => {
+        const res = await cmsApi.getCredentialsDirectory();
+        const dateTag = new Date().toISOString().slice(0, 10);
+        if (format === 'txt') {
+          downloadTextFile(
+            `xenon-login-directory-${dateTag}.txt`,
+            formatCredentialsDirectoryTxt(res)
+          );
+        } else {
+          downloadTextFile(
+            `xenon-login-directory-${dateTag}.json`,
+            JSON.stringify(res, null, 2),
+            'application/json;charset=utf-8'
+          );
+        }
+        showToast(`Downloaded login directory (.${format}). Receipt ${res.receiptId} saved.`);
+      });
+    };
+
     return (
       <div className="space-y-5">
         <div>
           <h1 className="text-xl font-bold tracking-tight" style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
-            Staff &amp; permissions
+            Administrator &amp; login export
           </h1>
           <p className="text-xs mt-1" style={{ color: 'var(--cms-ink-muted)' }}>
-            Named accounts only. Role changes and revocations require step-up verification.
+            Single-administrator console. Download complete login directories for admin, doctors, and patients.
           </p>
         </div>
 
+        {/* Single Admin Profile */}
+        <div
+          className="rounded-xl border p-5 flex flex-wrap items-center justify-between gap-4"
+          style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}
+        >
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--cms-ink-muted)' }}>
+              Active administrator
+            </div>
+            <div className="text-base font-bold">{staff.fullName}</div>
+            <div className="text-xs font-mono" style={{ color: 'var(--cms-ink-muted)' }}>
+              User ID: {staff.email} · Last sign-in: {formatNptTime(staff.lastLoginAt)}
+            </div>
+          </div>
+          <span
+            className="inline-flex items-center px-3 py-1 rounded-lg border text-xs font-semibold"
+            style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+          >
+            Single Administrator
+          </span>
+        </div>
+
+        {/* Login Details & Credentials Download */}
         {staff.role === 'owner' && (
-          <form
-            onSubmit={handleInvite}
-            className="rounded-xl border p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+          <div
+            className="rounded-xl border p-5 space-y-4"
             style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}
           >
-            <input
-              type="text"
-              required
-              placeholder="Full name"
-              value={inviteForm.fullName}
-              onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })}
-              className="min-h-[40px] px-3 rounded-lg border text-sm"
-              style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-            />
-            <input
-              type="text"
-              required
-              placeholder="User ID or email"
-              value={inviteForm.email}
-              onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
-              className="min-h-[40px] px-3 rounded-lg border text-sm"
-              style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-            />
-            <select
-              value={inviteForm.role}
-              onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value as CmsRole })}
-              className="min-h-[40px] px-3 rounded-lg border text-sm"
-              style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-            >
-              <option value="clinical_reviewer">Clinical reviewer</option>
-              <option value="content_editor">Content editor</option>
-              <option value="support">Support</option>
-              <option value="auditor">Auditor</option>
-              <option value="owner">Owner</option>
-            </select>
-            <input
-              type="password"
-              required
-              minLength={10}
-              placeholder="Temp password (10+ chars)"
-              value={inviteForm.temporaryPassword}
-              onChange={(e) => setInviteForm({ ...inviteForm, temporaryPassword: e.target.value })}
-              className="min-h-[40px] px-3 rounded-lg border text-sm"
-              style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-            />
-            <div className="flex gap-2">
-              <input
-                type="text"
-                required
-                placeholder="Reason"
-                value={inviteForm.reason}
-                onChange={(e) => setInviteForm({ ...inviteForm, reason: e.target.value })}
-                className="flex-1 min-w-0 min-h-[40px] px-3 rounded-lg border text-sm"
-                style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-              />
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-blue-600" />
+                <h2 className="text-sm font-semibold">Download all login details (Admin, Doctors &amp; Patients)</h2>
+              </div>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
+                Passwords are stored with one-way scrypt hashes and never saved in plaintext or GitHub. This export includes the Admin User ID, every Doctor ID and NMC number, and every Patient username/email/phone. To issue a new password or passcode and download it in plaintext, reset credentials under Doctors or Patients.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
-                type="submit"
-                className="min-h-[40px] px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                type="button"
+                onClick={() => handleDownloadDirectory('txt')}
+                className="min-h-[40px] px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
               >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Invite</span>
+                <Download className="w-3.5 h-3.5" />
+                <span>Download Login Details (.txt)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadDirectory('json')}
+                className="min-h-[40px] px-4 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+                style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download JSON (.json)</span>
               </button>
             </div>
-          </form>
+          </div>
         )}
 
-        <div className="rounded-xl border overflow-x-auto" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b" style={{ borderColor: 'var(--cms-line)', color: 'var(--cms-ink-muted)' }}>
-                <th scope="col" className="py-3 px-4 font-semibold">Person</th>
-                <th scope="col" className="py-3 px-3 font-semibold">Role</th>
-                <th scope="col" className="py-3 px-3 font-semibold">Last sign-in</th>
-                <th scope="col" className="py-3 px-4 text-right font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ borderColor: 'var(--cms-line)' }}>
-              {staffList.map((m) => (
-                <tr key={m.id} className={m.status !== 'active' ? 'opacity-50' : ''}>
-                  <td className="py-3 px-4">
-                    <div className="font-semibold">{m.fullName}</div>
-                    <div className="font-mono text-[11px]" style={{ color: 'var(--cms-ink-muted)' }}>{m.email}</div>
-                  </td>
-                  <td className="py-3 px-3">
-                    {staff.role === 'owner' && m.status === 'active' ? (
-                      <select
-                        value={m.role}
-                        onChange={(e) => handleRoleChange(m, e.target.value as CmsRole)}
-                        className="min-h-[34px] px-2 rounded-lg border text-xs"
-                        style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
-                      >
-                        <option value="owner">Owner</option>
-                        <option value="clinical_reviewer">Clinical reviewer</option>
-                        <option value="content_editor">Content editor</option>
-                        <option value="support">Support</option>
-                        <option value="auditor">Auditor</option>
-                      </select>
-                    ) : (
-                      <RoleBadge role={m.role} />
-                    )}
-                  </td>
-                  <td className="py-3 px-3 font-mono">{formatNptTime(m.lastLoginAt)}</td>
-                  <td className="py-3 px-4 text-right">
-                    {staff.role === 'owner' && m.id !== staff.id && m.status === 'active' && (
-                      <button
-                        type="button"
-                        onClick={() => handleRevoke(m)}
-                        className="min-h-[34px] px-2.5 rounded-lg border border-red-600/30 text-red-600 text-xs font-medium cursor-pointer"
-                      >
-                        Revoke
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {/* Optional additional operators (collapsed when single admin) */}
+        {(showOtherStaff || staffList.length > 1) ? (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Additional operator accounts</h2>
+              {staffList.length <= 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowOtherStaff(false)}
+                  className="text-xs font-medium cursor-pointer"
+                  style={{ color: 'var(--cms-ink-muted)' }}
+                >
+                  Hide
+                </button>
+              )}
+            </div>
+
+            {staff.role === 'owner' && (
+              <form
+                onSubmit={handleInvite}
+                className="rounded-xl border p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+                style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}
+              >
+                <input
+                  type="text"
+                  required
+                  placeholder="Full name"
+                  value={inviteForm.fullName}
+                  onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })}
+                  className="min-h-[40px] px-3 rounded-lg border text-sm"
+                  style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="User ID or email"
+                  value={inviteForm.email}
+                  onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                  className="min-h-[40px] px-3 rounded-lg border text-sm"
+                  style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+                />
+                <select
+                  value={inviteForm.role}
+                  onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value as CmsRole })}
+                  className="min-h-[40px] px-3 rounded-lg border text-sm"
+                  style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+                >
+                  <option value="clinical_reviewer">Clinical reviewer</option>
+                  <option value="content_editor">Content editor</option>
+                  <option value="support">Support</option>
+                  <option value="auditor">Auditor</option>
+                  <option value="owner">Owner</option>
+                </select>
+                <input
+                  type="password"
+                  required
+                  minLength={10}
+                  placeholder="Temp password (10+ chars)"
+                  value={inviteForm.temporaryPassword}
+                  onChange={(e) => setInviteForm({ ...inviteForm, temporaryPassword: e.target.value })}
+                  className="min-h-[40px] px-3 rounded-lg border text-sm"
+                  style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Reason"
+                    value={inviteForm.reason}
+                    onChange={(e) => setInviteForm({ ...inviteForm, reason: e.target.value })}
+                    className="flex-1 min-w-0 min-h-[40px] px-3 rounded-lg border text-sm"
+                    style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[40px] px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="rounded-xl border overflow-x-auto" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b" style={{ borderColor: 'var(--cms-line)', color: 'var(--cms-ink-muted)' }}>
+                    <th scope="col" className="py-3 px-4 font-semibold">Person</th>
+                    <th scope="col" className="py-3 px-3 font-semibold">Role</th>
+                    <th scope="col" className="py-3 px-3 font-semibold">Last sign-in</th>
+                    <th scope="col" className="py-3 px-4 text-right font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y" style={{ borderColor: 'var(--cms-line)' }}>
+                  {staffList.map((m) => (
+                    <tr key={m.id} className={m.status !== 'active' ? 'opacity-50' : ''}>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold">{m.fullName}</div>
+                        <div className="font-mono text-[11px]" style={{ color: 'var(--cms-ink-muted)' }}>{m.email}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        {staff.role === 'owner' && m.status === 'active' ? (
+                          <select
+                            value={m.role}
+                            onChange={(e) => handleRoleChange(m, e.target.value as CmsRole)}
+                            className="min-h-[34px] px-2 rounded-lg border text-xs"
+                            style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+                          >
+                            <option value="owner">Owner</option>
+                            <option value="clinical_reviewer">Clinical reviewer</option>
+                            <option value="content_editor">Content editor</option>
+                            <option value="support">Support</option>
+                            <option value="auditor">Auditor</option>
+                          </select>
+                        ) : (
+                          <RoleBadge role={m.role} />
+                        )}
+                      </td>
+                      <td className="py-3 px-3 font-mono">{formatNptTime(m.lastLoginAt)}</td>
+                      <td className="py-3 px-4 text-right">
+                        {staff.role === 'owner' && m.id !== staff.id && m.status === 'active' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRevoke(m)}
+                            className="min-h-[34px] px-2.5 rounded-lg border border-red-600/30 text-red-600 text-xs font-medium cursor-pointer"
+                          >
+                            Revoke
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          staff.role === 'owner' && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowOtherStaff(true)}
+                className="text-xs font-medium underline underline-offset-4 cursor-pointer"
+                style={{ color: 'var(--cms-ink-muted)' }}
+              >
+                Need another operator account later? Open optional operator management
+              </button>
+            </div>
+          )
+        )}
       </div>
     );
   }
@@ -1259,15 +1495,80 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
       });
     };
 
+    const handlePatientPasswordReset = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!pwdPatient) return;
+      const issuedPwd = patientNewPwd.trim();
+      const target = pwdPatient;
+      if (issuedPwd.length < 8) {
+        showToast('New patient password must be at least 8 characters.');
+        return;
+      }
+      if (patientPwdReason.trim().length < 6) {
+        showToast('Enter a reason for resetting this password (min 6 chars).');
+        return;
+      }
+      await runWithStepUp(`Reset password for ${target.username || target.id}`, async () => {
+        const res = await cmsApi.resetPatientPassword(target.id, {
+          newPassword: issuedPwd,
+          reason: patientPwdReason.trim()
+        });
+        setPwdPatient(null);
+        setPatientNewPwd('');
+        setPatientPwdReason('');
+        downloadTextFile(
+          `xenon-patient-login-${res.patient.username || res.patient.id}.txt`,
+          [
+            'XENON HEALTH NEPAL - PATIENT LOGIN SLIP',
+            '=======================================',
+            `Patient ID:   ${res.patient.id}`,
+            `Full Name:    ${res.patient.fullName}`,
+            `Username:     ${res.patient.username}`,
+            `Email:        ${res.patient.email || '—'}`,
+            `Login Portal: Sign In (Patient)`,
+            `New Password: ${issuedPwd}`,
+            `Audit Receipt:${res.receiptId || 'N/A'}`,
+            `Issued At:    ${new Date().toISOString()}`,
+            '',
+            'Keep this slip private. Passwords are stored as one-way scrypt hashes on the server.'
+          ].join('\n')
+        );
+        showToast(`Password reset & .txt login slip downloaded. Receipt ${res.receiptId}.`);
+        await load();
+      });
+    };
+
+    const handleDownloadPatientsDirectory = async () => {
+      await runWithStepUp('Download login details directory', async () => {
+        const res = await cmsApi.getCredentialsDirectory();
+        const dateTag = new Date().toISOString().slice(0, 10);
+        downloadTextFile(`xenon-login-directory-${dateTag}.txt`, formatCredentialsDirectoryTxt(res));
+        showToast(`Downloaded login directory (.txt). Receipt ${res.receiptId}.`);
+      });
+    };
+
     return (
       <div className="space-y-5">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight" style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
-            Patients (masked by default)
-          </h1>
-          <p className="text-xs mt-1" style={{ color: 'var(--cms-ink-muted)' }}>
-            Personal details are masked. Break-glass emergency reveal is time-boxed to 30 minutes and emails all owners.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight" style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
+              Patients (masked by default)
+            </h1>
+            <p className="text-xs mt-1" style={{ color: 'var(--cms-ink-muted)' }}>
+              Personal details are masked. Owners can download the login directory or reset a patient password with an instant .txt slip.
+            </p>
+          </div>
+          {staff.role === 'owner' && (
+            <button
+              type="button"
+              onClick={handleDownloadPatientsDirectory}
+              className="min-h-[40px] px-3.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download All Logins (.txt)</span>
+            </button>
+          )}
         </div>
 
         {breakGlassList.some((b) => b.status === 'pending') && staff.role === 'owner' && (
@@ -1314,32 +1615,101 @@ export const PeopleManagementView: React.FC<CommonProps & { section: 'staff' | '
                   <td className="py-3 px-3 font-mono">{p.phone}</td>
                   <td className="py-3 px-3">{p.district}</td>
                   <td className="py-3 px-4 text-right">
-                    {p.unmaskedViaBreakGlass ? (
-                      <span className="text-[11px] font-semibold text-red-600">
-                        Unmasked until {new Date(p.breakGlassExpiresAt).toLocaleTimeString()}
-                      </span>
-                    ) : (
-                      (staff.role === 'owner' || staff.role === 'support') && (
+                    <div className="inline-flex items-center justify-end gap-2">
+                      {staff.role === 'owner' && (
                         <button
                           type="button"
                           onClick={() => {
-                            setBgPatientId(p.id);
-                            setBgReason('');
+                            setPwdPatient({ id: p.id, username: p.username, full_name: p.full_name });
+                            setPatientNewPwd('');
+                            setPatientPwdReason('');
                           }}
                           className="min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
                           style={{ borderColor: 'var(--cms-line)' }}
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Break-glass</span>
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Reset password</span>
                         </button>
-                      )
-                    )}
+                      )}
+                      {p.unmaskedViaBreakGlass ? (
+                        <span className="text-[11px] font-semibold text-red-600">
+                          Unmasked until {new Date(p.breakGlassExpiresAt).toLocaleTimeString()}
+                        </span>
+                      ) : (
+                        (staff.role === 'owner' || staff.role === 'support') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBgPatientId(p.id);
+                              setBgReason('');
+                            }}
+                            className="min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                            style={{ borderColor: 'var(--cms-line)' }}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Break-glass</span>
+                          </button>
+                        )
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+
+        {pwdPatient && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true">
+            <form
+              onSubmit={handlePatientPasswordReset}
+              className="w-full max-w-md rounded-2xl border p-6 space-y-4 shadow-2xl"
+              style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}
+            >
+              <h2 className="text-base font-bold">Reset patient password &amp; download .txt slip</h2>
+              <p className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>
+                Set a new password for <span className="font-mono font-semibold">{pwdPatient.username || pwdPatient.id}</span>. A private <span className="font-mono">.txt</span> credential slip will download immediately.
+              </p>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={patientNewPwd}
+                onChange={(e) => setPatientNewPwd(e.target.value)}
+                placeholder="New password (8+ characters)"
+                className="w-full min-h-[40px] px-3 rounded-lg border text-sm"
+                style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+              />
+              <input
+                type="text"
+                required
+                minLength={6}
+                value={patientPwdReason}
+                onChange={(e) => setPatientPwdReason(e.target.value)}
+                placeholder="Reason / support request note"
+                className="w-full min-h-[40px] px-3 rounded-lg border text-sm"
+                style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPwdPatient(null)}
+                  className="min-h-[40px] px-4 rounded-lg border text-xs font-medium cursor-pointer"
+                  style={{ borderColor: 'var(--cms-line)' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[40px] px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Save &amp; download .txt</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {bgPatientId && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true">
@@ -1811,7 +2181,7 @@ export const SystemOperationsView: React.FC<CommonProps & { section: 'health' | 
             Backups &amp; recovery
           </h1>
           <p className="text-xs mt-1" style={{ color: 'var(--cms-ink-muted)' }}>
-            Downloads exclude password hashes, authenticator secrets, and patient health records.
+            Downloads exclude password hashes and patient health records.
           </p>
         </div>
         <div className="rounded-xl border p-5 space-y-3" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>

@@ -75,7 +75,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     group: 'People',
     items: [
-      { id: 'staff', label: 'Staff', icon: UserCheck, roles: ['owner', 'auditor'] },
+      { id: 'staff', label: 'Admin & Access', icon: UserCheck, roles: ['owner', 'auditor'] },
       { id: 'patients', label: 'Patients (masked)', icon: Users, roles: ['owner', 'support', 'clinical_reviewer'] },
       { id: 'appointments', label: 'Appointments', icon: Calendar, roles: ['owner', 'support', 'clinical_reviewer'] }
     ]

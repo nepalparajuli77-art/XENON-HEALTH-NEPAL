@@ -3111,7 +3111,7 @@ app.post('/api/appointments', requireAuth, (req: AuthenticatedRequest, res) => {
   }
 });
 
-// Automated Appointment Email Notification Endpoint (Dispatches via aaravpr2011.alt@gmail.com or Workspace OAuth)
+// Automated Appointment Email Notification Endpoint (Dispatches via configured server SMTP or Workspace OAuth)
 app.post('/api/appointments/send-email', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const { appointment, recipientEmail, googleAccessToken, accessToken } = req.body || {};

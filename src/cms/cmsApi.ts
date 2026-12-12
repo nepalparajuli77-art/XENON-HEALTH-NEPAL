@@ -351,6 +351,59 @@ class CmsApiClient {
     });
   }
 
+  getCredentialsDirectory() {
+    return this.request<{
+      success: boolean;
+      generatedAt: string;
+      receiptId?: string;
+      directory: {
+        admins: Array<{
+          id: string;
+          userId: string;
+          fullName: string;
+          role: string;
+          loginPath: string;
+          passwordStatus: string;
+          lastLoginAt: string | null;
+        }>;
+        doctors: Array<{
+          id: string;
+          name: string;
+          nmcNumber: string;
+          specialty: string;
+          hospital: string;
+          loginPortal: string;
+          passcodeConfigured: boolean;
+          passcodeStatus: string;
+        }>;
+        patients: Array<{
+          id: string;
+          username: string;
+          fullName: string;
+          email: string;
+          phone: string;
+          district: string;
+          loginPortal: string;
+          passwordConfigured: boolean;
+          authStatus: string;
+          createdAt: string | null;
+        }>;
+        securityNote: string;
+      };
+    }>('/people/credentials-directory');
+  }
+
+  resetPatientPassword(id: string, payload: { newPassword: string; reason: string }) {
+    return this.request<{
+      success: boolean;
+      patient: { id: string; username: string; fullName: string; email: string };
+      receiptId?: string;
+    }>(`/people/patients/${encodeURIComponent(id)}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
   getMaskedPatients() {
     return this.request<{
       success: boolean;

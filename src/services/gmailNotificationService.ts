@@ -218,7 +218,7 @@ export function generateAppointmentEmailHtml(appointment: Appointment, _patientE
 }
 
 /**
- * Sends automated appointment confirmation email via server Gmail engine (aaravpr2011.alt@gmail.com)
+ * Sends automated appointment confirmation email via configured server SMTP engine
  * with optional Workspace Gmail API fallback when an authorized OAuth access token is present.
  */
 export async function sendAppointmentConfirmationEmail(
