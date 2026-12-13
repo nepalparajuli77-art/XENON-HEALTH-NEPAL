@@ -789,6 +789,7 @@ function loadDatabase(): DatabaseSchema {
         cmsDrafts: Array.isArray(parsed.cmsDrafts) ? parsed.cmsDrafts : [],
         cmsAuditLogs: Array.isArray(parsed.cmsAuditLogs) ? parsed.cmsAuditLogs : [],
         cmsBreakGlass: Array.isArray(parsed.cmsBreakGlass) ? parsed.cmsBreakGlass : [],
+        cmsAdminRoute: typeof parsed.cmsAdminRoute === 'string' ? parsed.cmsAdminRoute : undefined,
         sitemapConfig:
           parsed.sitemapConfig && typeof parsed.sitemapConfig === 'object'
             ? {
