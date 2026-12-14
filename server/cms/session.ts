@@ -5,7 +5,7 @@ import { getRuntimeSecret } from '../runtimeSecrets';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 const ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours
-const GATE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const GATE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 export const CMS_COOKIE_PROD = '__Host-xh_admin';
 export const CMS_COOKIE_DEV = 'xh_admin';
@@ -168,7 +168,7 @@ function setCmsCookie(res: Response, name: string, value: string, https: boolean
     `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Strict',
+    'SameSite=Lax',
     `Max-Age=${maxAgeSec}`
   ];
   if (https) {
@@ -182,7 +182,7 @@ function clearCmsCookie(res: Response, name: string, https: boolean) {
     `${name}=`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Strict',
+    'SameSite=Lax',
     'Max-Age=0'
   ];
   if (https) {
@@ -215,9 +215,8 @@ export function hasValidAdminGateCookie(req: Request): boolean {
     if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
       return false;
     }
-    const reqIpHash = hashValue(getClientIp(req));
     const reqUaHash = hashValue(String(req.headers['user-agent'] || 'unknown'));
-    return parsed.iph === reqIpHash && parsed.uah === reqUaHash;
+    return parsed.uah === reqUaHash;
   } catch {
     return false;
   }
@@ -284,9 +283,8 @@ export function readCmsSessionFromRequest(req: Request): CmsSession | null {
     cmsSessions.delete(sid);
     return null;
   }
-  const reqIpHash = hashValue(getClientIp(req));
   const reqUaHash = hashValue(String(req.headers['user-agent'] || 'unknown'));
-  if (session.ipHash !== reqIpHash || session.uaHash !== reqUaHash) {
+  if (session.uaHash !== reqUaHash) {
     return null;
   }
   return session;

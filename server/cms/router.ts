@@ -334,7 +334,8 @@ export function createCmsRouter(deps: CmsRouterDeps) {
   router.use(requireCmsCsrfAndOrigin);
 
   // Auth status (minimum metadata only — never exposes User IDs or secrets)
-  router.get('/auth/status', (_req, res) => {
+  router.get('/auth/status', (req, res) => {
+    mintAdminGateCookie(req, res);
     const envAdmin = getEnvAdminCredentials();
     const db = deps.getDb();
     ensureCmsCollections(db);

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Lock } from 'lucide-react';
-import { cmsApi, type CmsSessionSnapshot } from './cmsApi';
+import { cmsApi, CmsApiError, type CmsSessionSnapshot } from './cmsApi';
 
 interface CmsSignInProps {
   needsOwnerBootstrap: boolean;
@@ -55,7 +55,12 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
       setPassword('');
       onAuthenticated(snapshot);
     } catch (err: any) {
-      setError(err?.message || 'Verification failed.');
+      if (err instanceof CmsApiError && err.status === 404) {
+        setError('Admin security gate expired or server restarted. Refreshing gate...');
+        setTimeout(() => window.location.reload(), 900);
+      } else {
+        setError(err?.message || 'Verification failed.');
+      }
     } finally {
       setBusy(false);
     }
@@ -74,7 +79,12 @@ export const CmsSignIn: React.FC<CmsSignInProps> = ({
       setPassword('');
       onAuthenticated(snapshot);
     } catch (err: any) {
-      setError(err?.message || 'Invalid credentials.');
+      if (err instanceof CmsApiError && err.status === 404) {
+        setError('Admin security gate expired or server restarted. Refreshing gate...');
+        setTimeout(() => window.location.reload(), 900);
+      } else {
+        setError(err?.message || 'Invalid credentials.');
+      }
     } finally {
       setBusy(false);
     }
