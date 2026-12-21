@@ -85,3 +85,24 @@ export interface CmsEmergencyBreakGlass {
   createdAt: string;
   expiresAt: number;
 }
+
+export interface SiteLockdownBroadcastSummary {
+  totalPatients: number;
+  sentCount: number;
+  queuedCount: number;
+  failedCount: number;
+  subject: string;
+  sentAt: string;
+  triggeredBy: string;
+}
+
+export interface SiteLockdownState {
+  active: boolean;
+  publicMessage: string;
+  activatedAt?: string;
+  activatedBy?: string;
+  restoredAt?: string;
+  restoredBy?: string;
+  lastBroadcast?: SiteLockdownBroadcastSummary | null;
+}
+

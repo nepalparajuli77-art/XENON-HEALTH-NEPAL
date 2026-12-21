@@ -30,8 +30,15 @@ import type {
   CmsDraftItem,
   CmsEmergencyBreakGlass,
   CmsRole,
-  CmsStaffMember
+  CmsStaffMember,
+  SiteLockdownBroadcastSummary,
+  SiteLockdownState
 } from './types';
+import {
+  buildEmergencyBroadcastEmailHtml,
+  isStrictEmail,
+  stripEmailHeaderCrlf
+} from '../emailService';
 import type { CmsSiteContent, SitemapConfigState } from '../../src/types';
 
 export interface CmsRouterDeps {
@@ -307,9 +314,22 @@ export function createCmsRouter(deps: CmsRouterDeps) {
 
   // Public read of live CMS site content (served to patient app / SEO)
   router.get('/content', (_req, res) => {
+    const db = deps.getDb();
+    const lockdown = db?.siteLockdown;
     return res.json({
       success: true,
-      content: deps.getEffectiveCmsContent()
+      content: deps.getEffectiveCmsContent(),
+      siteLockdown: lockdown?.active
+        ? {
+            active: true,
+            publicMessage: String(lockdown.publicMessage || ''),
+            activatedAt: lockdown.activatedAt || null
+          }
+        : {
+            active: false,
+            publicMessage: '',
+            activatedAt: null
+          }
     });
   });
 
@@ -1977,11 +1997,50 @@ export function createCmsRouter(deps: CmsRouterDeps) {
   });
 
   // ============================================================================
-  // SYSTEM OPS, EMAIL DIAGNOSTICS & REDACTED BACKUP (OWNER ONLY)
+  // SYSTEM OPS, EMERGENCY KILL SWITCH, EMAIL DIAGNOSTICS & BACKUP (OWNER ONLY)
   // ============================================================================
+  const DEFAULT_LOCKDOWN_MESSAGE =
+    'XENON HEALTH Nepal is temporarily offline for urgent security maintenance. All patient and clinical services are paused while our security team verifies system integrity. For medical emergencies in Nepal, please call 102 immediately.';
+
+  function collectUniquePatientRecipients(db: any): Array<{ email: string; fullName: string }> {
+    const seen = new Set<string>();
+    const recipients: Array<{ email: string; fullName: string }> = [];
+    const users = Array.isArray(db?.users) ? db.users : [];
+    for (const u of users) {
+      if (!u || String(u.role || '') !== 'patient') continue;
+      const cleanEmail = stripEmailHeaderCrlf(u.email || '');
+      if (!isStrictEmail(cleanEmail)) continue;
+      const key = cleanEmail.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      recipients.push({
+        email: cleanEmail,
+        fullName: String(u.full_name || u.username || 'Patient').trim() || 'Patient'
+      });
+    }
+    return recipients;
+  }
+
+  function normalizeSiteLockdown(db: any): SiteLockdownState {
+    const raw = db?.siteLockdown;
+    return {
+      active: Boolean(raw?.active),
+      publicMessage:
+        typeof raw?.publicMessage === 'string' && raw.publicMessage.trim()
+          ? raw.publicMessage.trim()
+          : DEFAULT_LOCKDOWN_MESSAGE,
+      activatedAt: raw?.activatedAt,
+      activatedBy: raw?.activatedBy,
+      restoredAt: raw?.restoredAt,
+      restoredBy: raw?.restoredBy,
+      lastBroadcast: raw?.lastBroadcast || null
+    };
+  }
+
   router.get('/system/status', requireCmsSession, requireCmsRole('owner', 'auditor'), (_req, res: Response) => {
     const db = deps.getDb();
     const emailCfg = deps.getEmailRuntimeConfig();
+    const patientRecipients = collectUniquePatientRecipients(db);
     return res.json({
       success: true,
       environment: process.env.NODE_ENV === 'production' ? 'production' : 'development',
@@ -1990,6 +2049,8 @@ export function createCmsRouter(deps: CmsRouterDeps) {
         aiDisabled: process.env.AI_DISABLED === 'true',
         readOnly: process.env.READ_ONLY === 'true'
       },
+      siteLockdown: normalizeSiteLockdown(db),
+      patientEmailCount: patientRecipients.length,
       database: {
         engine: 'Xenon Defensive ACID Store',
         usersCount: (db.users || []).length,
@@ -2001,6 +2062,213 @@ export function createCmsRouter(deps: CmsRouterDeps) {
       email: emailCfg
     });
   });
+
+  const siteLockdownSchema = z.object({
+    action: z.enum(['shutdown', 'restore']),
+    password: z.string().min(1, 'CMS Owner password is required.').max(128),
+    confirmationPhrase: z.string().trim().min(1).max(32),
+    publicMessage: z.string().trim().max(2000).optional(),
+    sendEmailToPatients: z.boolean().optional().default(false),
+    emailSubject: z.string().trim().max(200).optional(),
+    emailMessage: z.string().trim().max(4000).optional()
+  });
+
+  router.post(
+    '/system/site-lockdown',
+    requireCmsSession,
+    requireCmsRole('owner'),
+    async (req: CmsRequest, res: Response) => {
+      const parsed = siteLockdownSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          error: parsed.error.issues[0]?.message || 'Invalid lockdown request payload.'
+        });
+      }
+
+      const { action, password, confirmationPhrase, sendEmailToPatients } = parsed.data;
+      const expectedPhrase = action === 'shutdown' ? 'SHUTDOWN' : 'RESTORE';
+      if (confirmationPhrase !== expectedPhrase) {
+        return res.status(400).json({
+          success: false,
+          error: `Type exact confirmation phrase "${expectedPhrase}" to continue.`
+        });
+      }
+
+      const cleanPublicMessage = String(parsed.data.publicMessage || '').trim();
+      if (action === 'shutdown' && cleanPublicMessage.length < 10) {
+        return res.status(400).json({
+          success: false,
+          error: 'Enter a public notice message (at least 10 characters) for visitors during shutdown.'
+        });
+      }
+
+      const cleanEmailSubject = stripEmailHeaderCrlf(parsed.data.emailSubject || '');
+      const cleanEmailMessage = String(parsed.data.emailMessage || '').trim();
+      if (sendEmailToPatients) {
+        if (cleanEmailSubject.length < 3) {
+          return res.status(400).json({
+            success: false,
+            error: 'Enter an email subject (at least 3 characters) before broadcasting to patients.'
+          });
+        }
+        if (cleanEmailMessage.length < 10) {
+          return res.status(400).json({
+            success: false,
+            error: 'Enter an email message (at least 10 characters) before broadcasting to patients.'
+          });
+        }
+      }
+
+      const db = deps.getDb();
+      ensureCmsCollections(db);
+      const staff: CmsStaffMember | undefined = db.cmsStaff.find((m: CmsStaffMember) => m.id === req.cmsSession!.staffId);
+      if (!staff || staff.status !== 'active' || staff.role !== 'owner') {
+        return res.status(403).json({ success: false, error: 'Only an active CMS Workspace Owner can toggle the site kill switch.' });
+      }
+
+      const envAdmin = getEnvAdminCredentials();
+      const matchesEnvPassword =
+        Boolean(envAdmin) &&
+        timingSafeTextEqual(staff.email.toLowerCase(), envAdmin!.userId.toLowerCase()) &&
+        timingSafeTextEqual(password, envAdmin!.password);
+      const pwCheck = matchesEnvPassword
+        ? { valid: true }
+        : await verifyStoredPassword(password, staff.passwordHash, staff.legacySalt);
+
+      const ip = getClientIp(req);
+      if (!pwCheck.valid) {
+        appendCmsAudit(deps, {
+          actorId: staff.id,
+          actorEmail: staff.email,
+          actorRole: staff.role,
+          action: 'CMS_SITE_LOCKDOWN_AUTH_FAILED',
+          target: 'public_website',
+          summary: `Failed password check while attempting website ${action}.`,
+          severity: 'warning',
+          ip
+        });
+        return res.status(401).json({ success: false, error: 'Invalid CMS Owner password.' });
+      }
+
+      const rotated = rotateCmsSession(req, res, req.cmsSession!, staff, true);
+      const nowIso = new Date().toISOString();
+      const prevState = normalizeSiteLockdown(db);
+      const isShutdown = action === 'shutdown';
+
+      const nextState: SiteLockdownState = {
+        active: isShutdown,
+        publicMessage: isShutdown
+          ? cleanPublicMessage
+          : cleanPublicMessage || prevState.publicMessage || DEFAULT_LOCKDOWN_MESSAGE,
+        activatedAt: isShutdown ? nowIso : prevState.activatedAt,
+        activatedBy: isShutdown ? staff.email : prevState.activatedBy,
+        restoredAt: isShutdown ? prevState.restoredAt : nowIso,
+        restoredBy: isShutdown ? prevState.restoredBy : staff.email,
+        lastBroadcast: prevState.lastBroadcast || null
+      };
+
+      db.siteLockdown = nextState;
+      deps.saveDb(db);
+
+      const auditEntry = appendCmsAudit(deps, {
+        actorId: staff.id,
+        actorEmail: staff.email,
+        actorRole: staff.role,
+        action: isShutdown ? 'SITE_LOCKDOWN_ACTIVATED' : 'SITE_LOCKDOWN_RESTORED',
+        target: 'public_website',
+        summary: isShutdown
+          ? 'Activated emergency site-wide kill switch; public website and APIs blocked (CMS admin kept active).'
+          : 'Lifted emergency site-wide kill switch; public website and APIs restored.',
+        reason: isShutdown ? nextState.publicMessage.slice(0, 240) : 'Service restored by CMS Owner',
+        severity: isShutdown ? 'critical' : 'info',
+        ip,
+        beforeObj: { active: prevState.active },
+        afterObj: { active: nextState.active },
+        withReceipt: true
+      });
+
+      deps.logSecurityEvent(
+        ip,
+        isShutdown ? 'SITE_LOCKDOWN_ACTIVATED' : 'SITE_LOCKDOWN_RESTORED',
+        staff.email,
+        isShutdown ? 'critical' : 'info',
+        isShutdown
+          ? `Emergency website kill switch activated by ${staff.email}. Public routes returning HTTP 503.`
+          : `Website lockdown lifted by ${staff.email}. Public routes restored.`
+      );
+
+      let broadcastSummary: SiteLockdownBroadcastSummary | null = null;
+      if (sendEmailToPatients) {
+        const recipients = collectUniquePatientRecipients(db);
+        let sentCount = 0;
+        let queuedCount = 0;
+        let failedCount = 0;
+
+        const BATCH_SIZE = 5;
+        for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
+          const chunk = recipients.slice(i, i + BATCH_SIZE);
+          const results = await Promise.all(
+            chunk.map((recipient) =>
+              deps.dispatchSystemEmail({
+                to: recipient.email,
+                subject: cleanEmailSubject,
+                html: buildEmergencyBroadcastEmailHtml({
+                  fullName: recipient.fullName,
+                  subject: cleanEmailSubject,
+                  message: cleanEmailMessage,
+                  timestampIso: nowIso,
+                  isShutdown
+                }),
+                category: 'emergency_broadcast',
+                onLog: deps.recordEmailDispatchLog
+              })
+            )
+          );
+          for (const r of results) {
+            if (r.dispatched) sentCount += 1;
+            else if (r.status === 'queued_missing_smtp_pass') queuedCount += 1;
+            else failedCount += 1;
+          }
+        }
+
+        broadcastSummary = {
+          totalPatients: recipients.length,
+          sentCount,
+          queuedCount,
+          failedCount,
+          subject: cleanEmailSubject,
+          sentAt: nowIso,
+          triggeredBy: staff.email
+        };
+
+        db.siteLockdown.lastBroadcast = broadcastSummary;
+        deps.saveDb(db);
+
+        appendCmsAudit(deps, {
+          actorId: staff.id,
+          actorEmail: staff.email,
+          actorRole: staff.role,
+          action: 'PATIENT_BROADCAST_EMAIL_SENT',
+          target: 'all_patients',
+          summary: `Dispatched patient email broadcast "${cleanEmailSubject}" (${sentCount} sent, ${queuedCount} queued, ${failedCount} failed out of ${recipients.length} patients).`,
+          severity: isShutdown ? 'critical' : 'info',
+          ip,
+          withReceipt: true
+        });
+      }
+
+      return res.json({
+        success: true,
+        siteLockdown: db.siteLockdown,
+        patientEmailCount: collectUniquePatientRecipients(db).length,
+        broadcast: broadcastSummary,
+        receiptId: auditEntry.receiptId,
+        csrfToken: rotated.csrfToken,
+        stepUpFreshUntil: rotated.authAt + 300 * 1000
+      });
+    }
+  );
 
   router.get('/system/email-logs', requireCmsSession, requireCmsRole('owner', 'auditor'), (_req, res: Response) => {
     const db = deps.getDb();

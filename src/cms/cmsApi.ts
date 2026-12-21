@@ -535,6 +535,24 @@ class CmsApiClient {
         aiDisabled: boolean;
         readOnly: boolean;
       };
+      siteLockdown: {
+        active: boolean;
+        publicMessage: string;
+        activatedAt?: string;
+        activatedBy?: string;
+        restoredAt?: string;
+        restoredBy?: string;
+        lastBroadcast?: {
+          totalPatients: number;
+          sentCount: number;
+          queuedCount: number;
+          failedCount: number;
+          subject: string;
+          sentAt: string;
+          triggeredBy: string;
+        } | null;
+      };
+      patientEmailCount: number;
       database: {
         engine: string;
         usersCount: number;
@@ -550,6 +568,53 @@ class CmsApiClient {
         port?: number;
       };
     }>('/system/status');
+  }
+
+  toggleSiteLockdown(payload: {
+    action: 'shutdown' | 'restore';
+    password: string;
+    confirmationPhrase: string;
+    publicMessage?: string;
+    sendEmailToPatients: boolean;
+    emailSubject?: string;
+    emailMessage?: string;
+  }) {
+    return this.request<{
+      success: boolean;
+      siteLockdown: {
+        active: boolean;
+        publicMessage: string;
+        activatedAt?: string;
+        activatedBy?: string;
+        restoredAt?: string;
+        restoredBy?: string;
+        lastBroadcast?: {
+          totalPatients: number;
+          sentCount: number;
+          queuedCount: number;
+          failedCount: number;
+          subject: string;
+          sentAt: string;
+          triggeredBy: string;
+        } | null;
+      };
+      patientEmailCount: number;
+      broadcast: {
+        totalPatients: number;
+        sentCount: number;
+        queuedCount: number;
+        failedCount: number;
+        subject: string;
+        sentAt: string;
+        triggeredBy: string;
+      } | null;
+      receiptId?: string;
+      csrfToken: string;
+      stepUpFreshUntil: number;
+    }>('/system/site-lockdown', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
   }
 
   getEmailLogs() {

@@ -27,7 +27,7 @@ import { WorkspaceIntegrationsModal } from './components/WorkspaceIntegrationsMo
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { motion, AnimatePresence } from 'framer-motion';
 import { initBackgroundSync } from './services/syncService';
-import { api } from './services/api';
+import { api, type SiteLockdownNotice } from './services/api';
 import { logout as firebaseLogout } from './lib/firebase';
 import {
   INITIAL_DOCTORS,
@@ -232,6 +232,7 @@ export default function App() {
     return null;
   });
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [siteLockdown, setSiteLockdown] = useState<SiteLockdownNotice | null>(null);
 
   // Sync public directories & live CMS content on mount
   useEffect(() => {
@@ -254,6 +255,9 @@ export default function App() {
       if (res.success && res.content) {
         setCmsContent(res.content);
       }
+      if (res.siteLockdown) {
+        setSiteLockdown(res.siteLockdown);
+      }
     });
 
     const handleExternalHospitalsUpdate = () => {
@@ -270,14 +274,26 @@ export default function App() {
           setCmsContent(res.content);
           setBannerDismissed(false);
         }
+        if (res.siteLockdown) {
+          setSiteLockdown(res.siteLockdown);
+        }
       });
+    };
+
+    const handleSiteLockdown = (evt: Event) => {
+      const detail = (evt as CustomEvent<SiteLockdownNotice>).detail;
+      if (detail) {
+        setSiteLockdown(detail);
+      }
     };
 
     window.addEventListener('xenon-hospitals-updated', handleExternalHospitalsUpdate);
     window.addEventListener('xenon-cms-updated', handleExternalCmsUpdate);
+    window.addEventListener('xenon-site-lockdown', handleSiteLockdown);
     return () => {
       window.removeEventListener('xenon-hospitals-updated', handleExternalHospitalsUpdate);
       window.removeEventListener('xenon-cms-updated', handleExternalCmsUpdate);
+      window.removeEventListener('xenon-site-lockdown', handleSiteLockdown);
     };
   }, []);
 
@@ -1068,6 +1084,34 @@ export default function App() {
             }}
           />
         </Suspense>
+      </div>
+    );
+  }
+
+  // Emergency site-wide kill switch lockdown screen for all non-CMS routes
+  if (siteLockdown?.active) {
+    return (
+      <div className={`min-h-screen w-full flex items-center justify-center p-6 ${isDark ? 'dark bg-[#070B12] text-white' : 'bg-[#F8FAFC] text-slate-900'}`}>
+        <main className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-8 shadow-sm space-y-5">
+          <div className="text-xs font-bold tracking-wider uppercase text-red-600 dark:text-red-400">
+            XENON HEALTH Nepal · Temporary Shutdown
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Platform Temporarily Unavailable
+          </h1>
+          <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
+            {siteLockdown.publicMessage ||
+              'XENON HEALTH Nepal is temporarily offline for urgent security maintenance.'}
+          </p>
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span>
+              {siteLockdown.activatedAt
+                ? `Activated ${new Date(siteLockdown.activatedAt).toLocaleString()}`
+                : 'Emergency Lockdown Active'}
+            </span>
+            <span>Emergency Ambulance (Nepal): 102</span>
+          </div>
+        </main>
       </div>
     );
   }

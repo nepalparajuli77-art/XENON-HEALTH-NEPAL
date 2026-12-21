@@ -21,6 +21,12 @@ export interface EmailNotificationSummary {
   error?: string;
 }
 
+export interface SiteLockdownNotice {
+  active: boolean;
+  publicMessage: string;
+  activatedAt?: string | null;
+}
+
 export interface AuthResponse {
   success: boolean;
   user?: User;
@@ -90,6 +96,25 @@ class ApiService {
     const existingHeaders = (init.headers as Record<string, string>) || {};
     const headers = this.getAuthHeaders(existingHeaders);
     const res = await fetch(input, { ...init, headers });
+    if (res.status === 503 && typeof window !== 'undefined') {
+      res
+        .clone()
+        .json()
+        .then((data) => {
+          if (data?.code === 'SITE_LOCKDOWN') {
+            window.dispatchEvent(
+              new CustomEvent('xenon-site-lockdown', {
+                detail: {
+                  active: true,
+                  publicMessage: String(data?.message || data?.error || ''),
+                  activatedAt: data?.activatedAt || null
+                }
+              })
+            );
+          }
+        })
+        .catch(() => {});
+    }
     if (res.status === 401 && this.authToken) {
       // Token rejected or expired server-side: wipe in-memory token and cached client PHI
       this.clearAuthToken();
@@ -871,7 +896,12 @@ class ApiService {
   // CMS SITE CONTENT SERVICES
   // --------------------------------------------------------------------------
 
-  async getCmsContent(): Promise<{ success: boolean; content?: CmsSiteContent; error?: string }> {
+  async getCmsContent(): Promise<{
+    success: boolean;
+    content?: CmsSiteContent;
+    siteLockdown?: SiteLockdownNotice;
+    error?: string;
+  }> {
     try {
       const res = await fetch(`${this.baseUrl}/cms/content`);
       const data = await res.json().catch(() => ({}));
@@ -879,7 +909,15 @@ class ApiService {
         try {
           localStorage.setItem('xenon_cms_content', JSON.stringify(data.content));
         } catch {}
-        return { success: true, content: data.content };
+        const siteLockdown: SiteLockdownNotice | undefined =
+          data.siteLockdown && typeof data.siteLockdown === 'object'
+            ? {
+                active: Boolean(data.siteLockdown.active),
+                publicMessage: String(data.siteLockdown.publicMessage || ''),
+                activatedAt: data.siteLockdown.activatedAt || null
+              }
+            : undefined;
+        return { success: true, content: data.content, siteLockdown };
       }
       return { success: false, error: data.error || 'Failed to load CMS content.' };
     } catch (err: any) {

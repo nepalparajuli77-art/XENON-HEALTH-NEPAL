@@ -7,7 +7,14 @@ export interface EmailDispatchLog {
   from: string;
   to: string;
   subject: string;
-  category: 'welcome' | 'gmail_added' | 'recovery_otp' | 'security_alert' | 'appointment' | 'admin_test';
+  category:
+    | 'welcome'
+    | 'gmail_added'
+    | 'recovery_otp'
+    | 'security_alert'
+    | 'appointment'
+    | 'admin_test'
+    | 'emergency_broadcast';
   provider: 'smtp' | 'gmail_oauth' | 'queued';
   status: 'sent' | 'queued_missing_smtp_pass' | 'failed';
   messageId?: string;
@@ -205,6 +212,39 @@ export function buildAdminTestEmailHtml(params: { recipientEmail: string; trigge
         <div><strong>Recipient:</strong> ${escapeEmailHtml(params.recipientEmail)}</div>
         <div><strong>Triggered By:</strong> ${escapeEmailHtml(params.triggeredBy)}</div>
         <div><strong>Timestamp:</strong> ${escapeEmailHtml(params.timestampIso)}</div>
+      </div>
+    `
+  );
+}
+
+export function buildEmergencyBroadcastEmailHtml(params: {
+  fullName?: string;
+  subject: string;
+  message: string;
+  timestampIso: string;
+  isShutdown: boolean;
+}): string {
+  const safeName = escapeEmailHtml(params.fullName || 'Patient');
+  const badge = params.isShutdown ? 'Urgent Platform Security Notice' : 'Service Status Update';
+  const paragraphs = String(params.message || '')
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map(
+      (p) =>
+        `<p style="margin:0 0 12px;">${escapeEmailHtml(p).replace(/\r?\n/g, '<br />')}</p>`
+    )
+    .join('');
+
+  return buildBrandedShell(
+    stripEmailHeaderCrlf(params.subject),
+    badge,
+    `
+      <p style="margin:0 0 12px;">Namaste ${safeName},</p>
+      ${paragraphs}
+      <div style="margin:16px 0 0;padding:12px;background:${params.isShutdown ? '#fef2f2' : '#f0fdf4'};border:1px solid ${params.isShutdown ? '#fecaca' : '#bbf7d0'};border-radius:10px;font-size:12px;color:${params.isShutdown ? '#991b1b' : '#166534'};">
+        <div><strong>Issued At:</strong> ${escapeEmailHtml(params.timestampIso)}</div>
+        <div><strong>Medical Emergency Helpline (Nepal):</strong> Call <strong>102</strong> for ambulance or visit the nearest hospital emergency desk.</div>
       </div>
     `
   );

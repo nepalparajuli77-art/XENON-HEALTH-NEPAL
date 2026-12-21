@@ -29,6 +29,7 @@ import {
 import {
   dispatchSystemEmail,
   getEmailRuntimeConfig,
+  escapeEmailHtml,
   buildWelcomeEmailHtml,
   buildGmailLinkedEmailHtml,
   buildSecurityAlertEmailHtml,
@@ -47,6 +48,7 @@ import type {
 } from './src/types';
 
 import { createCmsRouter } from './server/cms/router';
+import type { SiteLockdownState } from './server/cms/types';
 import {
   getClientIp,
   mintAdminGateCookie,
@@ -142,8 +144,21 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '512kb' }));
 app.use(express.urlencoded({ extended: true, limit: '512kb' }));
 
-// Global READ_ONLY kill switch (returns 503 for non-auth state changes across the API)
+// Global Emergency Site Lockdown + READ_ONLY kill switches
 app.use('/api', (req, res, next) => {
+  const isCmsApi = req.path === '/cms' || req.path.startsWith('/cms/');
+  if (typeof serverDb !== 'undefined' && serverDb?.siteLockdown?.active && !isCmsApi) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Retry-After', '300');
+    return res.status(503).json({
+      success: false,
+      code: 'SITE_LOCKDOWN',
+      error: serverDb.siteLockdown.publicMessage || 'XENON HEALTH is temporarily offline for emergency maintenance.',
+      message: serverDb.siteLockdown.publicMessage || 'XENON HEALTH is temporarily offline for emergency maintenance.',
+      activatedAt: serverDb.siteLockdown.activatedAt || null
+    });
+  }
+
   const method = req.method.toUpperCase();
   if (
     process.env.READ_ONLY === 'true' &&
@@ -558,7 +573,9 @@ export interface SecurityAuditLog {
     | 'TAMPER_ALERT'
     | 'NMC_VERIFICATION'
     | 'CMS_CONTENT_UPDATED'
-    | 'CMS_CONTENT_RESET';
+    | 'CMS_CONTENT_RESET'
+    | 'SITE_LOCKDOWN_ACTIVATED'
+    | 'SITE_LOCKDOWN_RESTORED';
   actor: string;
   severity: 'info' | 'warning' | 'critical';
   details: string;
@@ -640,6 +657,7 @@ export interface DatabaseSchema {
   cmsAdminRoute?: string;
   sitemapConfig?: SitemapConfigState;
   cmsContent?: CmsSiteContent;
+  siteLockdown?: SiteLockdownState;
   lastUpdated: string;
 }
 
@@ -802,6 +820,26 @@ function loadDatabase(): DatabaseSchema {
           parsed.cmsContent && typeof parsed.cmsContent === 'object'
             ? parsed.cmsContent
             : defaultCmsContent(),
+        siteLockdown:
+          parsed.siteLockdown && typeof parsed.siteLockdown === 'object'
+            ? {
+                active: Boolean(parsed.siteLockdown.active),
+                publicMessage:
+                  typeof parsed.siteLockdown.publicMessage === 'string' && parsed.siteLockdown.publicMessage.trim()
+                    ? parsed.siteLockdown.publicMessage.trim()
+                    : 'XENON HEALTH Nepal is temporarily offline for urgent security maintenance. All patient and clinical services are paused while our security team verifies system integrity. For medical emergencies in Nepal, please call 102 immediately.',
+                activatedAt: parsed.siteLockdown.activatedAt,
+                activatedBy: parsed.siteLockdown.activatedBy,
+                restoredAt: parsed.siteLockdown.restoredAt,
+                restoredBy: parsed.siteLockdown.restoredBy,
+                lastBroadcast: parsed.siteLockdown.lastBroadcast || null
+              }
+            : {
+                active: false,
+                publicMessage:
+                  'XENON HEALTH Nepal is temporarily offline for urgent security maintenance. All patient and clinical services are paused while our security team verifies system integrity. For medical emergencies in Nepal, please call 102 immediately.',
+                lastBroadcast: null
+              },
         lastUpdated: parsed.lastUpdated || new Date().toISOString()
       };
     }
@@ -828,6 +866,12 @@ function loadDatabase(): DatabaseSchema {
     cmsBreakGlass: [],
     sitemapConfig: defaultSitemapConfig(),
     cmsContent: defaultCmsContent(),
+    siteLockdown: {
+      active: false,
+      publicMessage:
+        'XENON HEALTH Nepal is temporarily offline for urgent security maintenance. All patient and clinical services are paused while our security team verifies system integrity. For medical emergencies in Nepal, please call 102 immediately.',
+      lastBroadcast: null
+    },
     lastUpdated: new Date().toISOString()
   };
 }
@@ -4478,8 +4522,107 @@ function renderSeoHtml(
   return html;
 }
 
+function buildSiteLockdownHtmlPage(lockdown: SiteLockdownState): string {
+  const safeMessage = escapeEmailHtml(
+    lockdown.publicMessage ||
+      'XENON HEALTH Nepal is temporarily offline for urgent security maintenance.'
+  );
+  const activatedLabel = lockdown.activatedAt
+    ? `Activated ${escapeEmailHtml(new Date(lockdown.activatedAt).toUTCString())}`
+    : 'Emergency Lockdown Active';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>Service Temporarily Unavailable | XENON HEALTH Nepal</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .panel {
+      width: 100%;
+      max-width: 560px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+    }
+    .brand {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #dc2626;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 14px;
+      font-size: 24px;
+      line-height: 1.25;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .message {
+      font-size: 15px;
+      line-height: 1.65;
+      color: #334155;
+      white-space: pre-line;
+      margin: 0 0 22px;
+    }
+    .meta {
+      padding-top: 16px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 12px;
+      color: #64748b;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #070b12; color: #f8fafc; }
+      .panel { background: #0f172a; border-color: #1e293b; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); }
+      h1 { color: #f8fafc; }
+      .message { color: #cbd5e1; }
+      .meta { border-top-color: #1e293b; color: #94a3b8; }
+    }
+  </style>
+</head>
+<body>
+  <main class="panel" role="main">
+    <div class="brand">XENON HEALTH Nepal · Temporary Shutdown</div>
+    <h1>Platform Temporarily Unavailable</h1>
+    <p class="message">${safeMessage}</p>
+    <div class="meta">
+      <span>${activatedLabel}</span>
+      <span>Emergency Ambulance (Nepal): 102</span>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
 // Dynamic Robots.txt matching live host/APP_URL
 app.get('/robots.txt', (req, res) => {
+  if (serverDb?.siteLockdown?.active) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send('User-agent: *\nDisallow: /\n');
+  }
   const origin = resolvePublicOrigin(req);
   const body = `# Robots.txt for XENON HEALTH Nepal (${origin})
 User-agent: *
@@ -4507,6 +4650,10 @@ Sitemap: ${origin}/sitemap.xml
 
 // Dynamic XML Sitemap with live host, hreflang alternates, primary routes, and dynamic doctor/hospital deep-links
 app.get('/sitemap.xml', (req, res) => {
+  if (serverDb?.siteLockdown?.active) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(503).type('text/plain').send('Service Temporarily Unavailable');
+  }
   const origin = resolvePublicOrigin(req);
   const entries = buildSitemapEntries({
     origin,
@@ -4583,7 +4730,9 @@ async function startServer() {
         ensureForExistingOwner: Boolean(existingSession),
         saveDb: saveDatabase
       });
-      if ((lowerReqPath === '/cms' || lowerReqPath === '/cms/admin') && existingSession && activeAdminPath !== req.path) {
+      const isCmsSessionRedirect =
+        (lowerReqPath === '/cms' || lowerReqPath === '/cms/admin') && Boolean(existingSession);
+      if (isCmsSessionRedirect && activeAdminPath !== req.path) {
         mintAdminGateCookie(req, res);
         return res.redirect(302, activeAdminPath);
       }
@@ -4593,6 +4742,14 @@ async function startServer() {
           return res.status(503).type('text/plain').send('Service Temporarily Unavailable');
         }
         mintAdminGateCookie(req, res);
+      } else if (serverDb?.siteLockdown?.active && !isCmsSessionRedirect) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        res.setHeader('Retry-After', '300');
+        return res
+          .status(503)
+          .set({ 'Content-Type': 'text/html; charset=utf-8' })
+          .end(buildSiteLockdownHtmlPage(serverDb.siteLockdown));
       }
       const isNotFoundPath = !isAuthorizedAdminEntry && !PUBLIC_SPA_PATHS.has(lowerReqPath);
       try {
@@ -4622,7 +4779,9 @@ async function startServer() {
         ensureForExistingOwner: Boolean(existingSession),
         saveDb: saveDatabase
       });
-      if ((lowerReqPath === '/cms' || lowerReqPath === '/cms/admin') && existingSession && activeAdminPath !== req.path) {
+      const isCmsSessionRedirect =
+        (lowerReqPath === '/cms' || lowerReqPath === '/cms/admin') && Boolean(existingSession);
+      if (isCmsSessionRedirect && activeAdminPath !== req.path) {
         mintAdminGateCookie(req, res);
         return res.redirect(302, activeAdminPath);
       }
@@ -4632,6 +4791,14 @@ async function startServer() {
           return res.status(503).type('text/plain').send('Service Temporarily Unavailable');
         }
         mintAdminGateCookie(req, res);
+      } else if (serverDb?.siteLockdown?.active && !isCmsSessionRedirect) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        res.setHeader('Retry-After', '300');
+        return res
+          .status(503)
+          .set({ 'Content-Type': 'text/html; charset=utf-8' })
+          .end(buildSiteLockdownHtmlPage(serverDb.siteLockdown));
       }
       const isNotFoundPath = !isAuthorizedAdminEntry && !PUBLIC_SPA_PATHS.has(lowerReqPath);
       try {

@@ -12,13 +12,15 @@ import {
   Lock,
   Mail,
   Plus,
+  Power,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   UserCheck,
   UserPlus,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import { NEPAL_DISTRICT_NAMES } from '../data/mockData';
 import type { Hospital } from '../types';
@@ -2201,14 +2203,40 @@ export const SystemOperationsView: React.FC<CommonProps & { section: 'health' | 
   const [emailInfo, setEmailInfo] = useState<Awaited<ReturnType<typeof cmsApi.getEmailLogs>> | null>(null);
   const [testRecipient, setTestRecipient] = useState('');
 
+  // Emergency site-wide kill switch modal state
+  const [lockdownModalAction, setLockdownModalAction] = useState<'shutdown' | 'restore' | null>(null);
+  const [lockdownPublicMessage, setLockdownPublicMessage] = useState('');
+  const [sendEmailToPatients, setSendEmailToPatients] = useState(false);
+  const [broadcastSubject, setBroadcastSubject] = useState('');
+  const [broadcastMessage, setBroadcastMessage] = useState('');
+  const [ownerPassword, setOwnerPassword] = useState('');
+  const [confirmationPhrase, setConfirmationPhrase] = useState('');
+  const [lockdownError, setLockdownError] = useState('');
+  const [lockdownBusy, setLockdownBusy] = useState(false);
+
+  const loadSystemStatus = () => {
+    cmsApi.getSystemStatus().then(setStatus).catch(() => {});
+  };
+
   useEffect(() => {
     if (section === 'health' || section === 'backups') {
-      cmsApi.getSystemStatus().then(setStatus).catch(() => {});
+      loadSystemStatus();
     }
     if (section === 'email') {
       cmsApi.getEmailLogs().then(setEmailInfo).catch(() => {});
     }
   }, [section]);
+
+  useEffect(() => {
+    if (!lockdownModalAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !lockdownBusy) {
+        setLockdownModalAction(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lockdownModalAction, lockdownBusy]);
 
   if (section === 'email') {
     const handleSendTest = async (e: React.FormEvent) => {
@@ -2322,8 +2350,118 @@ export const SystemOperationsView: React.FC<CommonProps & { section: 'health' | 
     );
   }
 
+  const openLockdownModal = (action: 'shutdown' | 'restore') => {
+    const currentMessage =
+      status?.siteLockdown?.publicMessage ||
+      'XENON HEALTH Nepal is temporarily offline for urgent security maintenance. All patient and clinical services are paused while our security team verifies system integrity. For medical emergencies in Nepal, please call 102 immediately.';
+
+    setLockdownPublicMessage(currentMessage);
+    setSendEmailToPatients(false);
+    if (action === 'shutdown') {
+      setBroadcastSubject('Important Security Notice: XENON HEALTH Nepal Temporarily Offline');
+      setBroadcastMessage(
+        'We have temporarily placed the XENON HEALTH public website into emergency lockdown to investigate a potential security incident and safeguard patient data.\n\nOur security team is actively verifying all systems. Your CMS care administrators remain reachable, and we will email you as soon as normal services resume.'
+      );
+    } else {
+      setBroadcastSubject('Service Restored: XENON HEALTH Nepal Is Back Online');
+      setBroadcastMessage(
+        'XENON HEALTH Nepal has completed its security verification and all public patient and telemedicine services are now back online.\n\nIf you notice any unfamiliar activity on your account, please sign in and update your password immediately.'
+      );
+    }
+    setOwnerPassword('');
+    setConfirmationPhrase('');
+    setLockdownError('');
+    setLockdownModalAction(action);
+  };
+
+  const handleLockdownSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lockdownModalAction) return;
+    setLockdownError('');
+
+    const expectedPhrase = lockdownModalAction === 'shutdown' ? 'SHUTDOWN' : 'RESTORE';
+    if (confirmationPhrase.trim() !== expectedPhrase) {
+      setLockdownError(`Type "${expectedPhrase}" exactly to confirm.`);
+      return;
+    }
+    if (!ownerPassword) {
+      setLockdownError('Enter your CMS Owner password.');
+      return;
+    }
+    if (lockdownModalAction === 'shutdown' && lockdownPublicMessage.trim().length < 10) {
+      setLockdownError('Provide a public message (at least 10 characters) for website visitors.');
+      return;
+    }
+    if (sendEmailToPatients) {
+      if (broadcastSubject.trim().length < 3) {
+        setLockdownError('Enter an email subject (at least 3 characters).');
+        return;
+      }
+      if (broadcastMessage.trim().length < 10) {
+        setLockdownError('Enter an email message (at least 10 characters).');
+        return;
+      }
+    }
+
+    setLockdownBusy(true);
+    try {
+      const res = await cmsApi.toggleSiteLockdown({
+        action: lockdownModalAction,
+        password: ownerPassword,
+        confirmationPhrase: confirmationPhrase.trim(),
+        publicMessage: lockdownPublicMessage.trim(),
+        sendEmailToPatients,
+        emailSubject: sendEmailToPatients ? broadcastSubject.trim() : undefined,
+        emailMessage: sendEmailToPatients ? broadcastMessage.trim() : undefined
+      });
+
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              siteLockdown: res.siteLockdown,
+              patientEmailCount: res.patientEmailCount
+            }
+          : prev
+      );
+      setLockdownModalAction(null);
+      setOwnerPassword('');
+      setConfirmationPhrase('');
+
+      const actionLabel =
+        lockdownModalAction === 'shutdown'
+          ? 'Emergency website lockdown activated (CMS admin remains online).'
+          : 'Public website restored and online.';
+
+      if (res.broadcast) {
+        const b = res.broadcast;
+        if (b.totalPatients === 0) {
+          showToast(`${actionLabel} No registered patient email addresses found.`);
+        } else if (b.queuedCount > 0 && b.sentCount === 0) {
+          showToast(
+            `${actionLabel} ${b.queuedCount} patient email(s) logged in standby (configure SMTP_PASS to deliver).`
+          );
+        } else {
+          showToast(
+            `${actionLabel} Broadcasted to ${b.sentCount}/${b.totalPatients} patients.`
+          );
+        }
+      } else {
+        showToast(`${actionLabel}${res.receiptId ? ` Receipt ${res.receiptId}.` : ''}`);
+      }
+    } catch (err: any) {
+      setLockdownError(err?.message || 'Failed to update website lockdown state.');
+    } finally {
+      setLockdownBusy(false);
+    }
+  };
+
+  const lockdown = status?.siteLockdown;
+  const isLockedDown = Boolean(lockdown?.active);
+  const patientCount = status?.patientEmailCount ?? 0;
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div>
         <h1 className="text-xl font-bold tracking-tight" style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
           System health &amp; kill switches
@@ -2334,18 +2472,388 @@ export const SystemOperationsView: React.FC<CommonProps & { section: 'health' | 
       </div>
 
       {status && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>
-            <div className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>CMS plane</div>
-            <div className="mt-1 text-sm font-bold">{status.killSwitches.cmsDisabled ? 'Disabled (503)' : 'Active'}</div>
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>
+              <div className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>CMS plane</div>
+              <div className="mt-1 text-sm font-bold">{status.killSwitches.cmsDisabled ? 'Disabled (503)' : 'Active'}</div>
+            </div>
+            <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>
+              <div className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>Xenon AI triage</div>
+              <div className="mt-1 text-sm font-bold">{status.killSwitches.aiDisabled ? 'Emergency fallback only' : 'Active'}</div>
+            </div>
+            <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>
+              <div className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>Write mode</div>
+              <div className="mt-1 text-sm font-bold">{status.killSwitches.readOnly ? 'Read-only (503 writes)' : 'Normal'}</div>
+            </div>
           </div>
-          <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>
-            <div className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>Xenon AI triage</div>
-            <div className="mt-1 text-sm font-bold">{status.killSwitches.aiDisabled ? 'Emergency fallback only' : 'Active'}</div>
-          </div>
-          <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--cms-surface)', borderColor: 'var(--cms-line)' }}>
-            <div className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>Write mode</div>
-            <div className="mt-1 text-sm font-bold">{status.killSwitches.readOnly ? 'Read-only (503 writes)' : 'Normal'}</div>
+
+          <section
+            aria-labelledby="site-kill-switch-heading"
+            className="rounded-xl border p-5 space-y-4"
+            style={{
+              backgroundColor: 'var(--cms-surface)',
+              borderColor: isLockedDown ? 'rgba(220, 38, 38, 0.45)' : 'var(--cms-line)'
+            }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <div className="flex items-center gap-2">
+                  {isLockedDown ? (
+                    <ShieldAlert className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  )}
+                  <h2
+                    id="site-kill-switch-heading"
+                    className="text-base font-bold tracking-tight"
+                    style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                  >
+                    Public Website Emergency Kill Switch
+                  </h2>
+                </div>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--cms-ink-muted)' }}>
+                  Temporarily shuts down all public pages and patient/doctor APIs (HTTP 503) while keeping this CMS
+                  admin console active for breach response and patient email notification.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 text-xs pt-0.5" style={{ color: 'var(--cms-ink-muted)' }}>
+                  <span
+                    className={`font-semibold ${
+                      isLockedDown ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {isLockedDown ? 'Lockdown Active (Public Site 503)' : 'Public Website Active'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">{patientCount} registered patient email(s)</span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    SMTP {status.email.smtpConfigured ? 'ready' : 'standby (logs queued)'}
+                  </span>
+                </div>
+              </div>
+
+              {staff.role === 'owner' ? (
+                <button
+                  type="button"
+                  onClick={() => openLockdownModal(isLockedDown ? 'restore' : 'shutdown')}
+                  className={`min-h-[42px] px-4 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    isLockedDown
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-red-600 hover:bg-red-700'
+                  }`}
+                >
+                  <Power className="w-4 h-4" />
+                  <span>{isLockedDown ? 'Restore Public Website' : 'Activate Emergency Shutdown'}</span>
+                </button>
+              ) : (
+                <div className="text-xs font-medium" style={{ color: 'var(--cms-ink-muted)' }}>
+                  CMS Owner role required to toggle
+                </div>
+              )}
+            </div>
+
+            {isLockedDown && lockdown && (
+              <div
+                className="pt-4 border-t space-y-2 text-xs"
+                style={{ borderColor: 'var(--cms-line)' }}
+              >
+                <div className="flex flex-wrap items-center gap-2" style={{ color: 'var(--cms-ink-muted)' }}>
+                  <span>Activated by <strong className="font-mono">{lockdown.activatedBy || 'Owner'}</strong></span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">{formatNptTime(lockdown.activatedAt)}</span>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold mb-1" style={{ color: 'var(--cms-ink-muted)' }}>
+                    Message currently shown to visitors
+                  </div>
+                  <p className="text-xs leading-relaxed whitespace-pre-line">{lockdown.publicMessage}</p>
+                </div>
+              </div>
+            )}
+
+            {lockdown?.lastBroadcast && (
+              <div
+                className="pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-xs"
+                style={{ borderColor: 'var(--cms-line)', color: 'var(--cms-ink-muted)' }}
+              >
+                <span>
+                  Last patient broadcast: <strong className="font-medium">{lockdown.lastBroadcast.subject}</strong>
+                  {' · '}
+                  <span className="font-mono tabular-nums">
+                    {lockdown.lastBroadcast.sentCount} sent / {lockdown.lastBroadcast.queuedCount} queued /{' '}
+                    {lockdown.lastBroadcast.failedCount} failed (of {lockdown.lastBroadcast.totalPatients})
+                  </span>
+                </span>
+                <span className="font-mono tabular-nums">{formatNptTime(lockdown.lastBroadcast.sentAt)}</span>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {lockdownModalAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lockdown-modal-title"
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl border p-6 shadow-2xl my-auto"
+            style={{
+              backgroundColor: 'var(--cms-surface)',
+              borderColor: 'var(--cms-line)',
+              color: 'var(--cms-ink)'
+            }}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+                    lockdownModalAction === 'shutdown'
+                      ? 'bg-red-500/10 text-red-600 dark:text-red-400'
+                      : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
+                  {lockdownModalAction === 'shutdown' ? (
+                    <ShieldAlert className="w-5 h-5" />
+                  ) : (
+                    <ShieldCheck className="w-5 h-5" />
+                  )}
+                </div>
+                <div>
+                  <h2
+                    id="lockdown-modal-title"
+                    className="text-base font-bold"
+                    style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+                  >
+                    {lockdownModalAction === 'shutdown'
+                      ? 'Activate Emergency Website Shutdown'
+                      : 'Restore Public Website'}
+                  </h2>
+                  <p className="text-xs" style={{ color: 'var(--cms-ink-muted)' }}>
+                    {lockdownModalAction === 'shutdown'
+                      ? 'Blocks all public pages and APIs immediately while keeping the CMS Admin page online.'
+                      : 'Reopens all public website routes and patient/doctor APIs.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLockdownModalAction(null)}
+                disabled={lockdownBusy}
+                aria-label="Close emergency kill switch dialog"
+                className="min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleLockdownSubmit} className="mt-5 space-y-4">
+              {lockdownModalAction === 'shutdown' && (
+                <div>
+                  <label
+                    htmlFor="lockdown-public-message"
+                    className="block text-xs font-semibold mb-1.5"
+                    style={{ color: 'var(--cms-ink)' }}
+                  >
+                    Custom message for website visitors
+                  </label>
+                  <textarea
+                    id="lockdown-public-message"
+                    rows={3}
+                    required
+                    maxLength={2000}
+                    value={lockdownPublicMessage}
+                    onChange={(e) => setLockdownPublicMessage(e.target.value)}
+                    placeholder="Explain why the platform is temporarily offline and how patients can reach emergency care."
+                    className="w-full px-3 py-2.5 rounded-lg border text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-red-600"
+                    style={{
+                      backgroundColor: 'var(--cms-raised)',
+                      borderColor: 'var(--cms-line)',
+                      color: 'var(--cms-ink)'
+                    }}
+                  />
+                </div>
+              )}
+
+              <div
+                className="rounded-xl border p-4 space-y-3"
+                style={{ backgroundColor: 'var(--cms-raised)', borderColor: 'var(--cms-line)' }}
+              >
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={sendEmailToPatients}
+                    onChange={(e) => setSendEmailToPatients(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600 cursor-pointer"
+                  />
+                  <span className="text-xs leading-snug">
+                    <span className="font-semibold block">
+                      Send email notification to all registered patients
+                    </span>
+                    <span className="font-mono tabular-nums" style={{ color: 'var(--cms-ink-muted)' }}>
+                      {patientCount} recipient(s) ·{' '}
+                      {status?.email.smtpConfigured
+                        ? `via ${status.email.senderEmail}`
+                        : 'SMTP standby (messages will be logged until SMTP_PASS is set)'}
+                    </span>
+                  </span>
+                </label>
+
+                {sendEmailToPatients && (
+                  <div className="space-y-3 pt-2 border-t" style={{ borderColor: 'var(--cms-line)' }}>
+                    <div>
+                      <label
+                        htmlFor="lockdown-email-subject"
+                        className="block text-xs font-medium mb-1"
+                        style={{ color: 'var(--cms-ink-muted)' }}
+                      >
+                        Email subject
+                      </label>
+                      <input
+                        id="lockdown-email-subject"
+                        type="text"
+                        required={sendEmailToPatients}
+                        maxLength={200}
+                        value={broadcastSubject}
+                        onChange={(e) => setBroadcastSubject(e.target.value)}
+                        className="w-full min-h-[40px] px-3 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        style={{
+                          backgroundColor: 'var(--cms-surface)',
+                          borderColor: 'var(--cms-line)',
+                          color: 'var(--cms-ink)'
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="lockdown-email-message"
+                        className="block text-xs font-medium mb-1"
+                        style={{ color: 'var(--cms-ink-muted)' }}
+                      >
+                        Email message to patients
+                      </label>
+                      <textarea
+                        id="lockdown-email-message"
+                        rows={4}
+                        required={sendEmailToPatients}
+                        maxLength={4000}
+                        value={broadcastMessage}
+                        onChange={(e) => setBroadcastMessage(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        style={{
+                          backgroundColor: 'var(--cms-surface)',
+                          borderColor: 'var(--cms-line)',
+                          color: 'var(--cms-ink)'
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="lockdown-owner-password"
+                    className="block text-xs font-medium mb-1"
+                    style={{ color: 'var(--cms-ink-muted)' }}
+                  >
+                    CMS Owner password
+                  </label>
+                  <input
+                    id="lockdown-owner-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={ownerPassword}
+                    onChange={(e) => setOwnerPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full min-h-[42px] px-3 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    style={{
+                      backgroundColor: 'var(--cms-raised)',
+                      borderColor: 'var(--cms-line)',
+                      color: 'var(--cms-ink)'
+                    }}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="lockdown-confirm-phrase"
+                    className="block text-xs font-medium mb-1"
+                    style={{ color: 'var(--cms-ink-muted)' }}
+                  >
+                    Type{' '}
+                    <span className="font-mono font-bold">
+                      {lockdownModalAction === 'shutdown' ? 'SHUTDOWN' : 'RESTORE'}
+                    </span>{' '}
+                    to confirm
+                  </label>
+                  <input
+                    id="lockdown-confirm-phrase"
+                    type="text"
+                    required
+                    autoComplete="off"
+                    value={confirmationPhrase}
+                    onChange={(e) => setConfirmationPhrase(e.target.value)}
+                    placeholder={lockdownModalAction === 'shutdown' ? 'SHUTDOWN' : 'RESTORE'}
+                    className="w-full min-h-[42px] px-3 rounded-lg border text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    style={{
+                      backgroundColor: 'var(--cms-raised)',
+                      borderColor: 'var(--cms-line)',
+                      color: 'var(--cms-ink)'
+                    }}
+                  />
+                </div>
+              </div>
+
+              {lockdownError && (
+                <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 text-xs font-medium text-red-700 dark:text-red-300">
+                  {lockdownError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setLockdownModalAction(null)}
+                  disabled={lockdownBusy}
+                  className="min-h-[40px] px-4 rounded-lg border text-xs font-semibold cursor-pointer"
+                  style={{ borderColor: 'var(--cms-line)' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    lockdownBusy ||
+                    !ownerPassword ||
+                    confirmationPhrase.trim() !==
+                      (lockdownModalAction === 'shutdown' ? 'SHUTDOWN' : 'RESTORE')
+                  }
+                  className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold text-white disabled:opacity-50 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+                    lockdownModalAction === 'shutdown'
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>
+                    {lockdownBusy
+                      ? 'Applying...'
+                      : lockdownModalAction === 'shutdown'
+                        ? sendEmailToPatients
+                          ? 'Shut Down Site & Email Patients'
+                          : 'Shut Down Public Site'
+                        : sendEmailToPatients
+                          ? 'Restore Site & Email Patients'
+                          : 'Restore Public Site'}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
